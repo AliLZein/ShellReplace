@@ -1,0 +1,616 @@
+export struct DesktopEntry {
+    name: string,
+    path: string,
+    icon: image,
+    selected: bool,
+    is-special: bool, // Recycle Bin, etc.
+    is-dir: bool,
+    col: int,
+    row: int,
+}
+
+export struct NewMenuItem {
+    label: string,
+    icon: image,
+    separator-after: bool,
+}
+
+export component DesktopGrid inherits Window {
+    title: "DesktopGrid";
+    no-frame: true;
+    always-on-top: false;
+    background: #0d1117;
+
+    in property <[DesktopEntry]> entries;
+    in property <[NewMenuItem]> new-items;
+    in property <int> rows: 8;
+    in property <image> wallpaper;
+    in property <bool> has-wallpaper: false;
+    in property <bool> show-icons: true;
+    in property <bool> auto-arrange: true;
+    in property <int> icon-size-mode: 1; // 0=Small, 1=Medium, 2=Large
+    in property <int> sort-mode: 0;      // 0=Name, 1=Size, 2=Type, 3=Date
+    in property <bool> sort-desc: false;
+    in property <bool> can-paste: false;
+    in-out property <int> selected-idx: -1;
+    in-out property <int> rename-idx: -1;
+    in-out property <string> rename-text: "";
+    in-out property <string> rename-path: "";
+
+    callback open(string);
+    callback refresh();
+    callback context-action(int); // 0=Explorer, 1=Refresh, 2=Terminal, 3=Settings, 4=TaskMgr, 5=Paste, 6=Wallpaper, 7=EmptyRB
+    callback view-action(int);    // 0=Large, 1=Medium, 2=Small, 3=AutoArrange, 4=ShowIcons
+    callback sort-action(int);    // 0=Name, 1=Size, 2=Type, 3=Date
+    callback item-action(int, string); // 0=Open, 1=RunAs, 2=OpenLoc, 3=OpenWith, 4=Pin, 5=Cut, 6=Copy, 7=CopyPath, 8=Rename, 9=Delete, 10=Props, 11=EmptyRB
+    callback select-item(int, bool, bool); // idx, ctrl, shift
+    callback select-rect(length, length, length, length); // x, y, w, h
+    callback clear-selection();
+    callback select-all();
+    callback move-item(int, int, int); // idx, new_col, new_row
+    callback create-new(int);
+    callback commit-rename(string, string);
+    callback cancel-rename();
+    callback key-action(int, string); // 0=Enter, 1=Delete, 2=PermDelete, 3=F2, 4=F5, 5=Copy, 6=Cut, 7=Paste, 8=CopyPath, 9=Props, 10=SelectAll
+
+    property <length> icon-px: root.icon-size-mode == 0 ? 32px : root.icon-size-mode == 2 ? 60px : 44px;
+    property <length> cell-w: root.icon-size-mode == 0 ? 84px : root.icon-size-mode == 2 ? 112px : 96px;
+    property <length> cell-h: root.icon-size-mode == 0 ? 84px : root.icon-size-mode == 2 ? 122px : 102px;
+    property <length> tile-w: root.cell-w - 10px;
+    property <length> tile-h: root.cell-h - 8px;
+
+    property <int> menu-mode: 0; // 0=closed, 1=desktop, 2=item
+    property <string> menu-item-path: "";
+    property <bool> menu-item-special: false;
+    property <int> sub-open: 0; // 0=none, 1=New, 2=View, 3=Sort
+    property <length> menu-x: 0px;
+    property <length> menu-y: 0px;
+
+    property <bool> marquee-active: false;
+    property <length> m-start-x: 0px;
+    property <length> m-start-y: 0px;
+    property <length> m-cur-x: 0px;
+    property <length> m-cur-y: 0px;
+
+    property <bool> dragging-icon: false;
+    property <int> drag-idx: -1;
+    property <image> drag-icon;
+    property <length> drag-x: 0px;
+    property <length> drag-y: 0px;
+
+    property <length> menu-w: 224px;
+    property <length> desk-menu-h: 350px;
+    property <length> item-menu-h: root.menu-item-special ? 112px : 354px;
+    property <length> cur-menu-h: root.menu-mode == 2 ? root.item-menu-h : root.desk-menu-h;
+
+    property <length> sub-w: 248px;
+    property <length> sub-h: root.sub-open == 1
+        ? (22px + root.new-items.length * 34px)
+        : root.sub-open == 2 ? 190px : 154px;
+    property <length> sub-anchor-y: root.sub-open == 2 ? 6px : root.sub-open == 3 ? 40px : 132px;
+    property <length> sub-x: (root.menu-x + root.menu-w + root.sub-w > root.width - 4px)
+        ? max(4px, root.menu-x - root.sub-w)
+        : (root.menu-x + root.menu-w - 2px);
+    property <length> sub-y: min(
+        max(4px, root.menu-y + root.sub-anchor-y),
+        max(4px, root.height - root.sub-h - 48px)
+    );
+
+    public function focus-rename() {
+        root.menu-mode = 0;
+        root.sub-open = 0;
+    }
+
+    public function close-menus() {
+        root.menu-mode = 0;
+        root.sub-open = 0;
+    }
+
+    FocusScope {
+        key-pressed(ev) => {
+            if (root.rename-idx >= 0) {
+                return reject;
+            }
+            if (ev.text == Key.Escape) {
+                root.close-menus();
+                root.clear-selection();
+                return accept;
+            }
+            if (ev.text == Key.F5) { root.key-action(4, ""); return accept; }
+            if (ev.text == Key.F2) { root.key-action(3, ""); return accept; }
+            if (ev.text == Key.Return) {
+                if (ev.modifiers.alt) { root.key-action(9, ""); } else { root.key-action(0, ""); }
+                return accept;
+            }
+            if (ev.text == Key.Delete) {
+                if (ev.modifiers.shift) { root.key-action(2, ""); } else { root.key-action(1, ""); }
+                return accept;
+            }
+            if (ev.modifiers.control) {
+                if (ev.text == "c" && ev.modifiers.shift) { root.key-action(8, ""); return accept; }
+                if (ev.text == "c") { root.key-action(5, ""); return accept; }
+                if (ev.text == "x") { root.key-action(6, ""); return accept; }
+                if (ev.text == "v") { root.key-action(7, ""); return accept; }
+                if (ev.text == "a") { root.key-action(10, ""); return accept; }
+            }
+            reject
+        }
+
+        Rectangle {
+            width: 100%;
+            height: 100%;
+            background: #0d1117;
+
+            if root.has-wallpaper: Image {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                source: root.wallpaper;
+                image-fit: cover;
+            }
+
+            // Background click, rubber-band multi-select, and right-click menu
+            bg-ta := TouchArea {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                pointer-event(ev) => {
+                    if (ev.button == PointerEventButton.right && ev.kind == PointerEventKind.down) {
+                        if (root.rename-idx >= 0) {
+                            root.commit-rename(root.rename-path, root.rename-text);
+                        }
+                        root.clear-selection();
+                        root.menu-x = min(max(4px, self.mouse-x), max(4px, root.width - root.menu-w - 4px));
+                        root.menu-y = min(max(4px, self.mouse-y), max(4px, root.height - root.desk-menu-h - 48px));
+                        root.sub-open = 0;
+                        root.menu-mode = 1;
+                    } else if (ev.button == PointerEventButton.left && ev.kind == PointerEventKind.down) {
+                        if (root.rename-idx >= 0) {
+                            root.commit-rename(root.rename-path, root.rename-text);
+                        }
+                        root.close-menus();
+                        root.m-start-x = self.mouse-x;
+                        root.m-start-y = self.mouse-y;
+                        root.m-cur-x = self.mouse-x;
+                        root.m-cur-y = self.mouse-y;
+                        root.marquee-active = false;
+                        root.clear-selection();
+                    } else if (ev.button == PointerEventButton.left && ev.kind == PointerEventKind.up) {
+                        if (root.marquee-active) {
+                            root.marquee-active = false;
+                            root.select-rect(
+                                min(root.m-start-x, root.m-cur-x),
+                                min(root.m-start-y, root.m-cur-y),
+                                abs(root.m-cur-x - root.m-start-x),
+                                abs(root.m-cur-y - root.m-start-y),
+                            );
+                        }
+                    }
+                }
+                moved => {
+                    if (self.pressed) {
+                        root.m-cur-x = self.mouse-x;
+                        root.m-cur-y = self.mouse-y;
+                        if (abs(root.m-cur-x - root.m-start-x) > 6px || abs(root.m-cur-y - root.m-start-y) > 6px) {
+                            root.marquee-active = true;
+                        }
+                    }
+                }
+            }
+
+            // Rubber-band marquee rectangle
+            if root.marquee-active: Rectangle {
+                x: min(root.m-start-x, root.m-cur-x);
+                y: min(root.m-start-y, root.m-cur-y);
+                width: abs(root.m-cur-x - root.m-start-x);
+                height: abs(root.m-cur-y - root.m-start-y);
+                background: #3e8ede38;
+                border-width: 1px;
+                border-color: #3e8edecc;
+            }
+
+            // Drag destination highlight
+            if root.dragging-icon: Rectangle {
+                x: 16px + min(max(0, Math.floor((root.drag-x - 16px) / root.cell-w)), max(0, Math.floor((root.width - 32px) / root.cell-w) - 1)) * root.cell-w;
+                y: 48px + min(max(0, Math.floor((root.drag-y - 48px) / root.cell-h)), max(0, root.rows - 1)) * root.cell-h;
+                width: root.tile-w;
+                height: root.tile-h;
+                border-radius: 10px;
+                background: #3e8ede28;
+                border-width: 1px;
+                border-color: #3e8edeaa;
+            }
+
+            // Desktop icons
+            if root.show-icons: Rectangle {
+                width: 100%;
+                height: 100%;
+                background: transparent;
+
+                for entry[idx] in root.entries: Rectangle {
+                    property <int> grid-col: root.auto-arrange ? Math.floor(idx / max(1, root.rows)) : entry.col;
+                    property <int> grid-row: root.auto-arrange ? Math.mod(idx, max(1, root.rows)) : entry.row;
+                    property <bool> is-renaming: root.rename-idx == idx;
+                    property <bool> is-selected: entry.selected || root.selected-idx == idx;
+
+                    property <bool> is-dragged: root.dragging-icon && root.drag-idx == idx;
+
+                    x: 16px + grid-col * root.cell-w;
+                    y: 48px + grid-row * root.cell-h;
+                    width: root.tile-w;
+                    height: root.tile-h;
+                    border-radius: 10px;
+                    opacity: is-dragged ? 0.35 : 1.0;
+                    background: is-renaming ? #ffffff26 : (ta.has-hover || is-selected) ? #ffffff1f : transparent;
+                    border-width: (ta.has-hover || is-selected || is-renaming) ? 1px : 0px;
+                    border-color: is-renaming ? #b04fc4cc : (ta.has-hover || is-selected) ? #ffffff36 : transparent;
+
+                    VerticalLayout {
+                        padding-top: 6px;
+                        padding-bottom: 4px;
+                        padding-left: 4px;
+                        padding-right: 4px;
+                        spacing: 4px;
+                        alignment: start;
+
+                        HorizontalLayout {
+                            alignment: center;
+                            Image {
+                                source: entry.icon;
+                                width: root.icon-px;
+                                height: root.icon-px;
+                                image-fit: contain;
+                                image-rendering: smooth;
+                            }
+                        }
+
+                        if is-renaming: Rectangle {
+                            height: 30px;
+                            border-radius: 4px;
+                            background: #101318ee;
+                            border-width: 1px;
+                            border-color: #b04fc4;
+                            clip: true;
+
+                            rename-input := TextInput {
+                                x: 3px;
+                                y: 0px;
+                                width: parent.width - 6px;
+                                height: parent.height;
+                                text <=> root.rename-text;
+                                color: #ffffff;
+                                font-size: 11px;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                                single-line: true;
+                                init => {
+                                    self.focus();
+                                    self.select-all();
+                                }
+                                accepted => {
+                                    root.commit-rename(entry.path, self.text);
+                                }
+                                key-pressed(ev) => {
+                                    if (ev.text == Key.Escape) {
+                                        root.cancel-rename();
+                                        return accept;
+                                    }
+                                    reject
+                                }
+                            }
+                        }
+
+                        if !is-renaming: Rectangle {
+                            height: 30px;
+                            background: transparent;
+
+                            Text {
+                                x: 1px;
+                                y: 1px;
+                                width: parent.width;
+                                text: entry.name;
+                                color: #000000cc;
+                                font-size: 11px;
+                                horizontal-alignment: center;
+                                wrap: word-wrap;
+                                overflow: elide;
+                                max-height: 30px;
+                            }
+
+                            Text {
+                                x: 0px;
+                                y: 0px;
+                                width: parent.width;
+                                text: entry.name;
+                                color: #ffffff;
+                                font-size: 11px;
+                                horizontal-alignment: center;
+                                wrap: word-wrap;
+                                overflow: elide;
+                                max-height: 30px;
+                            }
+                        }
+                    }
+
+                    ta := TouchArea {
+                        visible: !is-renaming;
+                        pointer-event(ev) => {
+                            if (ev.button == PointerEventButton.left && ev.kind == PointerEventKind.down) {
+                                if (root.rename-idx >= 0) {
+                                    root.commit-rename(root.rename-path, root.rename-text);
+                                }
+                                root.close-menus();
+                                // Set selected-idx locally on down without rebuilding `root.entries`,
+                                // so this TouchArea stays alive to track drag & drop.
+                                if (!ev.modifiers.control && !ev.modifiers.shift) {
+                                    root.selected-idx = idx;
+                                } else {
+                                    root.select-item(idx, ev.modifiers.control, ev.modifiers.shift);
+                                }
+                                root.drag-idx = idx;
+                                root.drag-icon = entry.icon;
+                                root.dragging-icon = false;
+                                root.drag-x = parent.x + self.mouse-x;
+                                root.drag-y = parent.y + self.mouse-y;
+                            } else if (ev.button == PointerEventButton.left && ev.kind == PointerEventKind.up) {
+                                if (root.dragging-icon) {
+                                    root.dragging-icon = false;
+                                    root.drag-idx = -1;
+                                    root.move-item(
+                                        idx,
+                                        min(max(0, Math.floor((root.drag-x - 16px) / root.cell-w)), max(0, Math.floor((root.width - 32px) / root.cell-w) - 1)),
+                                        min(max(0, Math.floor((root.drag-y - 48px) / root.cell-h)), max(0, root.rows - 1)),
+                                    );
+                                } else {
+                                    root.dragging-icon = false;
+                                    root.drag-idx = -1;
+                                    if (!ev.modifiers.control && !ev.modifiers.shift) {
+                                        root.select-item(idx, false, false);
+                                    }
+                                }
+                            } else if (ev.button == PointerEventButton.right && ev.kind == PointerEventKind.down) {
+                                if (root.rename-idx >= 0) {
+                                    root.commit-rename(root.rename-path, root.rename-text);
+                                }
+                                if (!entry.selected) {
+                                    root.select-item(idx, false, false);
+                                }
+                                root.menu-item-path = entry.path;
+                                root.menu-item-special = entry.is-special;
+                                root.menu-x = min(max(4px, parent.x + self.mouse-x), max(4px, root.width - root.menu-w - 4px));
+                                root.menu-y = min(max(4px, parent.y + self.mouse-y), max(4px, root.height - root.item-menu-h - 48px));
+                                root.sub-open = 0;
+                                root.menu-mode = 2;
+                            }
+                        }
+                        moved => {
+                            if (self.pressed) {
+                                root.drag-x = parent.x + self.mouse-x;
+                                root.drag-y = parent.y + self.mouse-y;
+                                if (abs(self.mouse-x - self.pressed-x) > 6px || abs(self.mouse-y - self.pressed-y) > 6px) {
+                                    root.dragging-icon = true;
+                                }
+                            }
+                        }
+                        double-clicked => {
+                            root.close-menus();
+                            root.open(entry.path);
+                        }
+                    }
+                }
+            }
+
+            // Floating icon preview while dragging
+            if root.dragging-icon: Image {
+                x: root.drag-x - root.icon-px / 2;
+                y: root.drag-y - root.icon-px / 2;
+                width: root.icon-px;
+                height: root.icon-px;
+                source: root.drag-icon;
+                image-fit: contain;
+                image-rendering: smooth;
+                opacity: 0.85;
+            }
+
+            // Desktop empty-space context menu
+            if root.menu-mode == 1: Rectangle {
+                x: root.menu-x;
+                y: root.menu-y;
+                width: root.menu-w;
+                height: root.desk-menu-h;
+                border-radius: 10px;
+                background: #1a1d24f2;
+                border-width: 1px;
+                border-color: #ffffff22;
+
+                VerticalLayout {
+                    padding: 6px;
+                    spacing: 2px;
+
+                    // View ›
+                    Rectangle {
+                        height: 30px; border-radius: 6px;
+                        background: (vt.has-hover || root.sub-open == 2) ? #ffffff22 : transparent;
+                        Text { x: 12px; width: parent.width - 36px; height: parent.height; text: "View"; color: #fff; font-size: 12px; vertical-alignment: center; }
+                        Text { x: parent.width - 22px; width: 14px; height: parent.height; text: "\u{203a}"; color: #ffffffcc; font-size: 15px; horizontal-alignment: center; vertical-alignment: center; }
+                        vt := TouchArea { moved => { root.sub-open = 2; } clicked => { root.sub-open = 2; } }
+                    }
+
+                    // Sort by ›
+                    Rectangle {
+                        height: 30px; border-radius: 6px;
+                        background: (st.has-hover || root.sub-open == 3) ? #ffffff22 : transparent;
+                        Text { x: 12px; width: parent.width - 36px; height: parent.height; text: "Sort by"; color: #fff; font-size: 12px; vertical-alignment: center; }
+                        Text { x: parent.width - 22px; width: 14px; height: parent.height; text: "\u{203a}"; color: #ffffffcc; font-size: 15px; horizontal-alignment: center; vertical-alignment: center; }
+                        st := TouchArea { moved => { root.sub-open = 3; } clicked => { root.sub-open = 3; } }
+                    }
+
+                    // Refresh
+                    Rectangle {
+                        height: 30px; border-radius: 6px;
+                        background: rft.has-hover ? #ffffff22 : transparent;
+                        Text { x: 12px; height: parent.height; text: "Refresh"; color: #fff; font-size: 12px; vertical-alignment: center; }
+                        rft := TouchArea { moved => { root.sub-open = 0; } clicked => { root.close-menus(); root.context-action(1); } }
+                    }
+
+                    Rectangle { height: 7px; Rectangle { x: 8px; y: 3px; width: parent.width - 16px; height: 1px; background: #ffffff1f; } }
+
+                    // Paste
+                    Rectangle {
+                        height: 30px; border-radius: 6px;
+                        background: (pt.has-hover && root.can-paste) ? #ffffff22 : transparent;
+                        Text { x: 12px; height: parent.height; text: "Paste"; color: root.can-paste ? #fff : #ffffff55; font-size: 12px; vertical-alignment: center; }
+                        pt := TouchArea { moved => { root.sub-open = 0; } clicked => { if (root.can-paste) { root.close-menus(); root.context-action(5); } } }
+                    }
+
+                    // New ›
+                    Rectangle {
+                        height: 30px; border-radius: 6px;
+                        background: (nt.has-hover || root.sub-open == 1) ? #ffffff22 : transparent;
+                        Text { x: 12px; width: parent.width - 36px; height: parent.height; text: "New"; color: #fff; font-size: 12px; vertical-alignment: center; }
+                        Text { x: parent.width - 22px; width: 14px; height: parent.height; text: "\u{203a}"; color: #ffffffcc; font-size: 15px; horizontal-alignment: center; vertical-alignment: center; }
+                        nt := TouchArea { moved => { root.sub-open = 1; } clicked => { root.sub-open = 1; } }
+                    }
+
+                    Rectangle { height: 7px; Rectangle { x: 8px; y: 3px; width: parent.width - 16px; height: 1px; background: #ffffff1f; } }
+
+                    for item[idx] in [
+                        { label: "Change wallpaper", act: 6 },
+                        { label: "Open File Explorer", act: 0 },
+                        { label: "Open Terminal", act: 2 },
+                        { label: "Settings", act: 3 },
+                        { label: "Task Manager", act: 4 },
+                    ]: Rectangle {
+                        height: 30px; border-radius: 6px;
+                        background: bt.has-hover ? #ffffff22 : transparent;
+                        Text { x: 12px; height: parent.height; text: item.label; color: #fff; font-size: 12px; vertical-alignment: center; }
+                        bt := TouchArea { moved => { root.sub-open = 0; } clicked => { root.close-menus(); root.context-action(item.act); } }
+                    }
+                }
+            }
+
+            // Icon right-click context menu
+            if root.menu-mode == 2: Rectangle {
+                x: root.menu-x;
+                y: root.menu-y;
+                width: root.menu-w;
+                height: root.item-menu-h;
+                border-radius: 10px;
+                background: #1a1d24f2;
+                border-width: 1px;
+                border-color: #ffffff22;
+
+                if root.menu-item-special: VerticalLayout {
+                    padding: 6px; spacing: 2px;
+                    for act in [
+                        { label: "Open Recycle Bin", id: 0 },
+                        { label: "Empty Recycle Bin", id: 11 },
+                        { label: "Properties", id: 10 },
+                    ]: Rectangle {
+                        height: 32px; border-radius: 6px;
+                        background: spt.has-hover ? #ffffff22 : transparent;
+                        Text { x: 12px; height: parent.height; text: act.label; color: #fff; font-size: 12px; vertical-alignment: center; }
+                        spt := TouchArea { clicked => { root.close-menus(); root.item-action(act.id, root.menu-item-path); } }
+                    }
+                }
+
+                if !root.menu-item-special: VerticalLayout {
+                    padding: 6px; spacing: 2px;
+                    for act in [
+                        { label: "Open", id: 0 },
+                        { label: "Run as administrator", id: 1 },
+                        { label: "Open file location", id: 2 },
+                        { label: "Open with...", id: 3 },
+                        { label: "Pin / Unpin Dock", id: 4 },
+                        { label: "Cut", id: 5 },
+                        { label: "Copy", id: 6 },
+                        { label: "Copy as path", id: 7 },
+                        { label: "Rename", id: 8 },
+                        { label: "Delete", id: 9 },
+                        { label: "Properties", id: 10 },
+                    ]: Rectangle {
+                        height: 29px; border-radius: 6px;
+                        background: it.has-hover ? #ffffff22 : transparent;
+                        Text { x: 12px; height: parent.height; text: act.label; color: #fff; font-size: 12px; vertical-alignment: center; }
+                        it := TouchArea { clicked => { root.close-menus(); root.item-action(act.id, root.menu-item-path); } }
+                    }
+                }
+            }
+
+            // "New ›" submenu
+            if root.menu-mode == 1 && root.sub-open == 1: Rectangle {
+                x: root.sub-x; y: root.sub-y;
+                width: root.sub-w; height: root.sub-h;
+                border-radius: 10px;
+                background: #1a1d24f2; border-width: 1px; border-color: #ffffff22;
+
+                VerticalLayout {
+                    padding: 6px; spacing: 2px;
+                    for nitem[nidx] in root.new-items: VerticalLayout {
+                        spacing: 0px;
+                        Rectangle {
+                            height: 32px; border-radius: 6px;
+                            background: n-ta.has-hover ? #ffffff22 : transparent;
+                            Image { x: 10px; y: 7px; width: 18px; height: 18px; source: nitem.icon; image-fit: contain; image-rendering: smooth; }
+                            Text { x: 36px; width: parent.width - 44px; height: parent.height; text: nitem.label; color: #fff; font-size: 12px; vertical-alignment: center; overflow: elide; }
+                            n-ta := TouchArea { clicked => { root.close-menus(); root.create-new(nidx); } }
+                        }
+                        if nitem.separator-after: Rectangle {
+                            height: 9px;
+                            Rectangle { x: 8px; y: 4px; width: parent.width - 16px; height: 1px; background: #ffffff1f; }
+                        }
+                    }
+                }
+            }
+
+            // "View ›" submenu
+            if root.menu-mode == 1 && root.sub-open == 2: Rectangle {
+                x: root.sub-x; y: root.sub-y;
+                width: root.sub-w; height: root.sub-h;
+                border-radius: 10px;
+                background: #1a1d24f2; border-width: 1px; border-color: #ffffff22;
+
+                VerticalLayout {
+                    padding: 6px; spacing: 2px;
+                    for v in [
+                        { label: (root.icon-size-mode == 2 ? "\u{2022}  " : "    ") + "Large icons", id: 0 },
+                        { label: (root.icon-size-mode == 1 ? "\u{2022}  " : "    ") + "Medium icons", id: 1 },
+                        { label: (root.icon-size-mode == 0 ? "\u{2022}  " : "    ") + "Small icons", id: 2 },
+                        { label: (root.auto-arrange ? "\u{2713}  " : "    ") + "Auto arrange icons", id: 3 },
+                        { label: (root.show-icons ? "\u{2713}  " : "    ") + "Show desktop icons", id: 4 },
+                    ]: Rectangle {
+                        height: 32px; border-radius: 6px;
+                        background: vt2.has-hover ? #ffffff22 : transparent;
+                        Text { x: 10px; height: parent.height; text: v.label; color: #fff; font-size: 12px; vertical-alignment: center; }
+                        vt2 := TouchArea { clicked => { root.close-menus(); root.view-action(v.id); } }
+                    }
+                }
+            }
+
+            // "Sort by ›" submenu
+            if root.menu-mode == 1 && root.sub-open == 3: Rectangle {
+                x: root.sub-x; y: root.sub-y;
+                width: root.sub-w; height: root.sub-h;
+                border-radius: 10px;
+                background: #1a1d24f2; border-width: 1px; border-color: #ffffff22;
+
+                VerticalLayout {
+                    padding: 6px; spacing: 2px;
+                    for s in [
+                        { label: (root.sort-mode == 0 ? "\u{2022}  " : "    ") + "Name", id: 0 },
+                        { label: (root.sort-mode == 1 ? "\u{2022}  " : "    ") + "Size", id: 1 },
+                        { label: (root.sort-mode == 2 ? "\u{2022}  " : "    ") + "Item type", id: 2 },
+                        { label: (root.sort-mode == 3 ? "\u{2022}  " : "    ") + "Date modified", id: 3 },
+                    ]: Rectangle {
+                        height: 32px; border-radius: 6px;
+                        background: st2.has-hover ? #ffffff22 : transparent;
+                        Text { x: 10px; height: parent.height; text: s.label; color: #fff; font-size: 12px; vertical-alignment: center; }
+                        st2 := TouchArea { clicked => { root.close-menus(); root.sort-action(s.id); } }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,1053 @@
+import { DesktopGrid, DesktopEntry, NewMenuItem } from "desktop_grid.slint";
+export { DesktopGrid, DesktopEntry, NewMenuItem }
+export struct App { icon: image, running: bool, active: bool }
+
+component Label inherits Text {
+    color: #f4f4f5;
+    font-weight: 600;
+    vertical-alignment: center;
+}
+component Glyph inherits Text {
+    color: #f4f4f5;
+    font-family: "Segoe Fluent Icons";
+    font-size: 15px;
+    vertical-alignment: center;
+}
+
+component Status inherits Rectangle {
+    in property <string> icon;
+    callback clicked();
+    callback scrolled(bool);
+    width: 26px;
+    Rectangle { y: 4px; height: 24px; border-radius: 6px; background: touch.has-hover ? #ffffff22 : transparent; }
+    Glyph { text: root.icon; horizontal-alignment: center; }
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+        scroll-event(event) => {
+            if (event.delta-y != 0) { root.scrolled(event.delta-y > 0); }
+            accept
+        }
+    }
+}
+
+export component Bar inherits Window {
+    in property <string> user;
+    in property <string> app;
+    in property <image> app-icon;
+    in property <string> language;
+    in property <string> active;
+    in property <string> date;
+    in property <string> battery;
+    callback quit();
+    in property <bool> awake;
+    callback menu();
+    callback status(int);
+    callback calendar();
+    callback volume();
+
+    title: "Top bar";
+    no-frame: true;
+    always-on-top: true;
+    background: #161616;
+    preferred-width: 1200px;
+    preferred-height: 32px;
+    default-font-family: "Segoe UI Variable Text";
+    default-font-size: 13px;
+
+    left := HorizontalLayout {
+        x: 14px;
+        width: self.preferred-width;
+        spacing: 10px;
+        Rectangle {
+            width: 26px + name.preferred-width;
+            Rectangle {
+                x: 0px; y: 6px; width: 20px; height: 20px; border-radius: 10px; background: #b04fc4;
+                Glyph { text: "\u{e77b}"; font-size: 11px; horizontal-alignment: center; }
+            }
+            name := Label { x: 26px; text: root.user; }
+        }
+        Label { text: "|"; }
+        Image { source: root.app-icon; width: 18px; height: 18px; y: 7px; image-fit: contain; image-rendering: smooth; }
+        Label { text: root.app; }
+        Label { text: "-"; }
+        Label { text: root.active; font-weight: 500; }
+    }
+
+    // Large click area for the start menu
+    Rectangle {
+        x: 0px;
+        width: max(240px, left.preferred-width + 28px);
+        height: 100%;
+        background: start.has-hover ? #ffffff14 : transparent;
+        start := TouchArea { clicked => { root.menu(); } }
+    }
+
+    HorizontalLayout {
+        x: root.width - self.width - 8px;
+        width: self.preferred-width;
+        spacing: 16px;
+        Glyph { text: "\u{e83f}"; }
+        Label { text: root.battery; }
+        Rectangle {
+            width: clock.preferred-width;
+            clock := Label { text: root.date; }
+            TouchArea { clicked => { root.calendar(); } }
+        }
+        Status { icon: "\u{ea8f}"; clicked => { root.status(3); } }
+        Status { icon: "\u{e9e9}"; clicked => { root.status(11); } }
+        Rectangle {
+            width: 24px;
+            Rectangle { y: 4px; height: 24px; border-radius: 6px; background: close.has-hover ? #ffffff22 : transparent; }
+            Glyph { text: "\u{e711}"; font-size: 11px; horizontal-alignment: center; }
+            close := TouchArea { clicked => { root.quit(); } }
+        }
+    }
+}
+
+export component Dock inherits Window {
+    in property <[App]> apps;
+    in property <bool> shown: true;
+    in property <color> back: black;
+    in property <color> accent: #b04fc4;
+    in property <color> fore: white;
+    callback launch(int);
+    callback quit-app(int);
+    callback menu();
+    callback add();
+    callback media(int);
+    callback show-desktop();
+    property <length> end: 74px + root.apps.length * 52px;
+
+    in property <string> name: "Dock";
+    title: root.name;
+    no-frame: true;
+    always-on-top: true;
+    background: transparent;
+    preferred-width: 500px;
+    preferred-height: 76px;
+
+    // Inner container slides smoothly down off-screen and back up
+    Rectangle {
+        y: root.shown ? 0px : 76px;
+        height: 64px;
+        opacity: root.shown ? 1 : 0;
+        animate y { duration: 240ms; easing: ease-out; }
+        animate opacity { duration: 180ms; easing: ease-out; }
+
+        Rectangle { border-radius: 18px; background: root.back.with-alpha(0.88); border-width: 1px; border-color: root.fore.with-alpha(0.18); }
+        Rectangle { x: 67px; y: 14px; width: 1px; height: 36px; background: #00000026; }
+
+        Rectangle {
+            x: 9px; y: start.has-hover ? 6px : 9px; width: 46px; height: 46px;
+            border-radius: 13px; background: root.fore.with-alpha(0.12);
+            drop-shadow-blur: 6px; drop-shadow-offset-y: 2px; drop-shadow-color: #00000040;
+            Rectangle {
+                width: 28px; height: 28px; border-radius: 14px; border-width: 2px; border-color: #1d1d1f;
+                background: @linear-gradient(180deg, #ffffff 45%, #b04fc4 55%, #5b2c83 100%);
+            }
+            start := TouchArea { clicked => { root.menu(); } }
+        }
+
+        for app[i] in root.apps: Rectangle {
+            x: 74px + i * 52px; y: touch.has-hover ? 6px : 9px; width: 46px; height: 46px;
+            border-radius: 13px; background: root.fore.with-alpha(0.12);
+            drop-shadow-blur: 6px; drop-shadow-offset-y: 2px; drop-shadow-color: #00000040;
+            animate y { duration: 120ms; easing: ease-out; }
+            Image { source: app.icon; width: 34px; height: 34px; image-fit: contain; image-rendering: smooth; }
+            touch := TouchArea {
+                clicked => { root.launch(i); }
+                pointer-event(event) => {
+                    if (event.kind == PointerEventKind.up && event.button == PointerEventButton.right) { root.quit-app(i); }
+                }
+            }
+        }
+        Rectangle {
+            x: root.end; y: 9px; width: 46px; height: 46px; border-radius: 13px;
+            background: root.fore.with-alpha(plus.has-hover ? 0.25 : 0.1);
+            Text { text: "+"; color: root.fore; font-size: 24px; horizontal-alignment: center; vertical-alignment: center; }
+            plus := TouchArea { clicked => { root.add(); } }
+        }
+        Rectangle {
+            x: root.end + 52px; y: desk.has-hover ? 6px : 9px; width: 46px; height: 46px; border-radius: 13px;
+            background: root.fore.with-alpha(desk.has-hover ? 0.25 : 0.1);
+            animate y { duration: 120ms; easing: ease-out; }
+            Text { text: "\u{e7f4}"; font-family: "Segoe Fluent Icons"; color: root.fore; font-size: 19px; horizontal-alignment: center; vertical-alignment: center; }
+            desk := TouchArea { clicked => { root.show-desktop(); } }
+        }
+
+        for app[i] in root.apps: Rectangle {
+            x: 74px + i * 52px + (46px - self.width) / 2;
+            y: 58px;
+            width: app.active ? 22px : 5px;
+            height: 4px;
+            border-radius: 2px;
+            background: app.active ? root.accent : app.running ? root.fore.with-alpha(0.5) : transparent;
+            animate width { duration: 150ms; }
+        }
+    }
+}
+
+export struct Tile { name: string, icon: image, x: length, y: length, header: bool }
+
+export component Launcher inherits Window {
+    in property <[Tile]> tiles;
+    callback search(string);
+    callback open(int);
+    callback pin(int);
+    in-out property <bool> adding;
+    in property <string> hint: "Search apps";
+    callback step(int);
+    // Scrolls so the highlighted tile can be seen
+    public function reveal(top: length) {
+        if (top + flick.content-y < 28px) { flick.content-y = min(0px, 28px - top); }
+        if (top + 88px + flick.content-y > flick.height) { flick.content-y = flick.height - top - 88px; }
+    }
+    in property <int> selected: -1;
+    callback dismiss();
+    callback power(int);
+    in property <length> content;
+    property <int> armed: -1;
+    public function reset() {
+        input.text = "";
+        root.armed = -1;
+        flick.content-y = 0px;
+        input.focus();
+        root.search("");
+    }
+
+    title: "Launcher";
+    no-frame: true;
+    always-on-top: true;
+    background: transparent;
+    preferred-width: 680px;
+    preferred-height: 580px;
+    default-font-family: "Segoe UI Variable Text";
+
+    FocusScope {
+        capture-key-pressed(event) => {
+            if (event.text == Key.Escape) { root.dismiss(); return accept; }
+            if (event.text == Key.RightArrow) { root.step(1); return accept; }
+            if (event.text == Key.LeftArrow) { root.step(-1); return accept; }
+            if (event.text == Key.DownArrow) { root.step(2); return accept; }
+            if (event.text == Key.UpArrow) { root.step(-2); return accept; }
+            reject
+        }
+
+        Rectangle {
+            border-radius: 18px;
+            background: #161616f2;
+            border-width: 1px;
+            border-color: #ffffff1f;
+        }
+
+        Rectangle {
+            x: 16px;
+            y: 16px;
+            width: parent.width - 32px;
+            height: 40px;
+            border-radius: 12px;
+            background: #ffffff12;
+            border-width: 1px;
+            border-color: input.has-focus ? #b04fc4 : transparent;
+            if input.text == "": Text { x: 14px; text: root.hint; color: #9a9aa2; font-size: 14px; vertical-alignment: center; }
+            input := TextInput {
+                x: 14px;
+                width: parent.width - 28px;
+                color: #f4f4f5;
+                font-size: 14px;
+                vertical-alignment: center;
+                single-line: true;
+                edited => { flick.content-y = 0px; root.search(self.text); }
+                accepted => { root.open(root.selected); }
+            }
+        }
+
+        // Restart and shut down need a second click
+        for label[i] in ["Lock", "Sleep", "Restart", "Shut down"]: Rectangle {
+            x: 16px + i * 164px;
+            y: parent.height - 48px;
+            width: 156px;
+            height: 34px;
+            border-radius: 10px;
+            background: root.armed == i ? #b04fc4 : press.has-hover ? #ffffff24 : #ffffff10;
+            Text { text: root.armed == i ? "Click again" : label; color: #f4f4f5; horizontal-alignment: center; vertical-alignment: center; }
+            press := TouchArea {
+                clicked => {
+                    if (i < 2 || root.armed == i) { root.power(i); } else { root.armed = i; }
+                }
+            }
+        }
+
+        flick := Flickable {
+            x: 16px;
+            y: 70px;
+            width: 648px;
+            height: parent.height - 128px;
+            content-height: root.content;
+
+            for tile[i] in root.tiles: Rectangle {
+                x: tile.x;
+                y: tile.y;
+                width: tile.header ? 648px : 104px;
+                height: tile.header ? 26px : 88px;
+                visible: tile.y + flick.content-y > -96px && tile.y + flick.content-y < flick.height;
+                border-radius: 12px;
+                background: !tile.header && i == root.selected ? #b04fc455 : !tile.header && touch.has-hover ? #ffffff1a : transparent;
+                border-width: i == root.selected ? 1px : 0px;
+                border-color: #b04fc4;
+                if tile.header: Text { x: 8px; text: tile.name; color: #c58bd3; font-size: 13px; font-weight: 600; vertical-alignment: center; }
+                if !tile.header: Image { y: 12px; width: 36px; height: 36px; source: tile.icon; }
+                if !tile.header: Text {
+                    x: 6px;
+                    y: 56px;
+                    width: parent.width - 12px;
+                    text: tile.name;
+                    color: #f4f4f5;
+                    font-size: 12px;
+                    horizontal-alignment: center;
+                    overflow: elide;
+                }
+                touch := TouchArea {
+                    clicked => { root.open(i); }
+                    pointer-event(event) => {
+                        if (event.kind == PointerEventKind.up && event.button == PointerEventButton.right) { root.pin(i); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component Calendar inherits Window {
+    in property <string> month;
+    in property <[string]> cells;
+    in property <int> today;
+    callback step(int);
+
+    title: "Calendar";
+    no-frame: true;
+    always-on-top: true;
+    background: transparent;
+    preferred-width: 300px;
+    preferred-height: 300px;
+    default-font-family: "Segoe UI Variable Text";
+
+    Rectangle {
+        border-radius: 18px;
+        background: #161616f2;
+        border-width: 1px;
+        border-color: #ffffff1f;
+    }
+    Label { x: 20px; y: 14px; height: 30px; text: root.month; font-size: 15px; }
+    Status { x: 226px; y: 13px; height: 32px; icon: "\u{e76b}"; clicked => { root.step(-1); } }
+    Status { x: 256px; y: 13px; height: 32px; icon: "\u{e76c}"; clicked => { root.step(1); } }
+    for name[i] in ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]: Text {
+        x: 10px + i * 40px;
+        y: 56px;
+        width: 40px;
+        text: name;
+        color: #9a9aa2;
+        font-size: 12px;
+        horizontal-alignment: center;
+    }
+    for day[i] in root.cells: Rectangle {
+        x: 14px + mod(i, 7) * 40px;
+        y: 80px + floor(i / 7) * 35px;
+        width: 32px;
+        height: 32px;
+        border-radius: 16px;
+        background: i == root.today ? #b04fc4 : transparent;
+        Text { text: day; color: #f4f4f5; font-size: 13px; horizontal-alignment: center; vertical-alignment: center; }
+    }
+}
+
+export component Volume inherits Window {
+    in property <float> level;
+    callback change(float);
+    callback mute();
+    title: "Volume";
+    no-frame: true;
+    always-on-top: true;
+    background: transparent;
+    preferred-width: 280px;
+    preferred-height: 52px;
+    Rectangle { border-radius: 16px; background: #161616f2; border-width: 1px; border-color: #ffffff1f; }
+    Status { x: 12px; y: 10px; height: 32px; icon: "\u{e767}"; clicked => { root.mute(); } }
+    Rectangle { x: 50px; y: 23px; width: 170px; height: 6px; border-radius: 3px; background: #ffffff24; }
+    Rectangle { x: 50px; y: 23px; width: 170px * root.level; height: 6px; border-radius: 3px; background: #b04fc4; }
+    Rectangle { x: 43px + 170px * root.level; y: 19px; width: 14px; height: 14px; border-radius: 7px; background: #f4f4f5; }
+    drag := TouchArea {
+        x: 50px;
+        width: 170px;
+        moved => { if (self.pressed) { root.change(clamp(self.mouse-x / self.width, 0, 1)); } }
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down) { root.change(clamp(self.mouse-x / self.width, 0, 1)); }
+        }
+    }
+    Label { x: 232px; height: 52px; text: round(root.level * 100); font-size: 13px; }
+}
+
+export component DockMenu inherits Window {
+    in property <bool> pinned;
+    in property <bool> running;
+    callback pin();
+    callback end();
+    title: "DockMenu";
+    no-frame: true;
+    always-on-top: true;
+    background: transparent;
+    preferred-width: 180px;
+    preferred-height: 80px;
+    Rectangle { border-radius: 12px; background: #161616f2; border-width: 1px; border-color: #ffffff1f; }
+    Rectangle {
+        x: 6px; y: 6px; width: 168px; height: 32px; border-radius: 8px;
+        background: one.has-hover ? #ffffff1f : transparent;
+        Label { x: 10px; text: root.pinned ? "Remove from dock" : "Keep in dock"; }
+        one := TouchArea { clicked => { root.pin(); } }
+    }
+    Rectangle {
+        x: 6px; y: 42px; width: 168px; height: 32px; border-radius: 8px;
+        background: two.has-hover && root.running ? #ffffff1f : transparent;
+        Label { x: 10px; text: "Close window"; opacity: root.running ? 1 : 0.35; }
+        two := TouchArea { clicked => { root.end(); } }
+    }
+}
+
+export struct Mix { name: string, level: float }
+
+export struct Row { name: string, detail: string, connected: bool, secure: bool }
+
+export struct NotifRow { app: string, message: string }
+
+export struct SwitchItem { title: string, icon: image }
+
+export struct TrayItem { tip: string, icon: image }
+
+component Chip inherits Rectangle {
+    in property <string> label;
+    in property <string> icon;
+    in property <color> ink;
+    in property <color> glow;
+    in property <bool> on;
+    in property <length> font-sz: 11px;
+    callback clicked();
+    height: 30px;
+    border-radius: 9px;
+    background: on ? glow.with-alpha(0.55) : tap.has-hover ? ink.with-alpha(0.2) : ink.with-alpha(0.09);
+    Text { x: 4px; width: parent.width - 8px; text: root.icon != "" ? root.icon : root.label; font-family: root.icon != "" ? "Segoe Fluent Icons" : "Segoe UI Variable Text"; color: root.ink; font-size: root.icon != "" ? 14px : root.font-sz; overflow: elide; horizontal-alignment: center; vertical-alignment: center; }
+    tap := TouchArea { clicked => { root.clicked(); } }
+}
+
+component Bar-slider inherits Rectangle {
+    in property <float> value;
+    in property <color> ink;
+    in property <color> glow;
+    callback moved-to(float);
+    height: 22px;
+    Rectangle { y: 9px; height: 5px; border-radius: 2.5px; background: root.ink.with-alpha(0.18); }
+    Rectangle { x: 0px; y: 9px; height: 5px; width: parent.width * root.value; border-radius: 2.5px; background: root.glow; }
+    slide := TouchArea {
+        moved => { if (self.pressed) { root.moved-to(clamp(self.mouse-x / self.width, 0, 1)); } }
+        pointer-event(event) => { if (event.kind == PointerEventKind.down) { root.moved-to(clamp(self.mouse-x / self.width, 0, 1)); } }
+    }
+}
+
+component SideDrawer inherits Rectangle {
+    in property <int> kind; // 1 = Wi-Fi more settings, 2 = Bluetooth more settings, 3 = Sound devices
+    in property <color> back;
+    in property <color> fore;
+    in property <color> accent;
+    in property <[Row]> items;
+    in property <[Row]> outputs;
+    in property <[Row]> inputs;
+    in property <bool> radio-on;
+    in property <bool> busy;
+    in property <string> status-text;
+    callback close();
+    callback refresh();
+    callback toggle-radio(bool);
+    callback open-system();
+    callback pick-audio(bool, string);
+
+    width: 240px;
+    height: 268px;
+    border-radius: 22px;
+    background: root.back;
+    border-width: 1px;
+    border-color: root.fore.with-alpha(0.14);
+    clip: true;
+
+    Text {
+        x: 16px; y: 12px; width: 174px; height: 24px;
+        text: root.kind == 1 ? "Wi-Fi Settings" : root.kind == 2 ? "Bluetooth Settings" : "Sound Devices";
+        color: root.fore; font-size: 13px; font-weight: 700; vertical-alignment: center;
+    }
+    Chip { x: 196px; y: 10px; width: 30px; height: 26px; icon: "\u{e711}"; ink: root.fore; glow: root.accent; clicked => { root.close(); } }
+
+    Rectangle {
+        x: 14px; y: 42px; width: 212px; height: 26px; border-radius: 8px;
+        background: root.busy ? root.accent.with-alpha(0.22) : root.fore.with-alpha(0.08);
+        Text {
+            x: 10px; width: 192px; height: 26px;
+            text: root.status-text != "" ? root.status-text : (root.kind == 3 ? "Select device" : (root.radio-on ? "Ready" : "Turned off"));
+            color: root.fore; font-size: 11px; vertical-alignment: center; overflow: elide;
+        }
+    }
+
+    if root.kind != 3: Text {
+        x: 16px; y: 76px; width: 208px;
+        text: root.kind == 1 ? "Available networks & info" : "Paired & nearby devices";
+        color: root.fore.with-alpha(0.6); font-size: 11px;
+    }
+
+    if root.kind != 3: Flickable {
+        x: 12px; y: 96px; width: 216px; height: 122px;
+        content-height: max(122px, root.items.length * 40px);
+        for item[i] in root.items: Rectangle {
+            x: 0px; y: i * 40px; width: 216px; height: 36px; border-radius: 8px;
+            background: item.connected ? root.accent.with-alpha(0.18) : root.fore.with-alpha(0.05);
+            Text { x: 10px; y: 3px; width: 196px; text: item.name; color: root.fore; font-size: 12px; overflow: elide; }
+            Text { x: 10px; y: 19px; width: 196px; text: item.detail; color: root.fore.with-alpha(0.6); font-size: 10px; overflow: elide; }
+        }
+    }
+
+    if root.kind == 3: Flickable {
+        x: 12px; y: 74px; width: 216px; height: 144px;
+        content-height: 24px + root.outputs.length * 36px + 24px + root.inputs.length * 36px;
+        Text { x: 4px; y: 0px; text: "Output"; color: root.fore.with-alpha(0.65); font-size: 11px; font-weight: 700; }
+        for out[i] in root.outputs: Rectangle {
+            x: 0px; y: 20px + i * 36px; width: 216px; height: 32px; border-radius: 8px;
+            background: out.connected ? root.accent.with-alpha(0.28) : ot.has-hover ? root.fore.with-alpha(0.12) : root.fore.with-alpha(0.05);
+            Text { x: 10px; width: 196px; height: 32px; text: out.name; color: root.fore; font-size: 11px; vertical-alignment: center; overflow: elide; }
+            ot := TouchArea { clicked => { root.pick-audio(true, out.name); } }
+        }
+        Text { x: 4px; y: 24px + root.outputs.length * 36px; text: "Input"; color: root.fore.with-alpha(0.65); font-size: 11px; font-weight: 700; }
+        for inp[i] in root.inputs: Rectangle {
+            x: 0px; y: 44px + root.outputs.length * 36px + i * 36px; width: 216px; height: 32px; border-radius: 8px;
+            background: inp.connected ? root.accent.with-alpha(0.28) : it.has-hover ? root.fore.with-alpha(0.12) : root.fore.with-alpha(0.05);
+            Text { x: 10px; width: 196px; height: 32px; text: inp.name; color: root.fore; font-size: 11px; vertical-alignment: center; overflow: elide; }
+            it := TouchArea { clicked => { root.pick-audio(false, inp.name); } }
+        }
+    }
+
+    if root.kind != 3: Chip { x: 14px; y: 226px; width: 50px; label: "On"; ink: root.fore; glow: root.accent; on: root.radio-on; clicked => { root.toggle-radio(true); } }
+    if root.kind != 3: Chip { x: 70px; y: 226px; width: 50px; label: "Off"; ink: root.fore; glow: root.accent; on: !root.radio-on; clicked => { root.toggle-radio(false); } }
+    Chip { x: root.kind == 3 ? 14px : 126px; y: 226px; width: root.kind == 3 ? 100px : 42px; icon: root.kind == 3 ? "" : "\u{e72c}"; label: "Refresh"; ink: root.fore; glow: root.accent; clicked => { root.refresh(); } }
+    Chip { x: root.kind == 3 ? 122px : 174px; y: 226px; width: root.kind == 3 ? 104px : 52px; label: root.kind == 3 ? "Sound App" : "App"; ink: root.fore; glow: root.accent; clicked => { root.open-system(); } }
+}
+
+export component Island inherits Window {
+    in-out property <bool> open;
+    in-out property <bool> hidden;
+    in-out property <bool> compact-allowed: true;
+    in-out property <int> right-panel: 0; // 0 none, 1 Wi-Fi, 2 Bluetooth, 3 Sound
+    in-out property <int> left-panel: 0;  // 0 none, 1 Wi-Fi, 2 Bluetooth, 3 Sound
+    in property <string> status-text;
+    in property <bool> busy;
+    in property <string> song;
+    in property <string> artist;
+    in property <bool> playing: false;
+    in property <string> time;
+    in property <string> date;
+    in property <string> battery;
+    in property <string> battery-icon;
+    in property <bool> charging;
+    in property <string> info;
+    in property <float> level;
+    in property <[Mix]> mixes;
+    in-out property <int> view; // 0 player, 1 wifi, 2 bluetooth, 3 notes, 4 themes, 5 mixer
+    in property <[Row]> items;
+    in property <[Row]> audio-outputs;
+    in property <[Row]> audio-inputs;
+    in property <[NotifRow]> notif-list;
+    in property <[TrayItem]> tray-items;
+    in property <float> brightness: 1.0;
+    in property <bool> has-brightness: false;
+    in property <bool> awake-on: false;
+    property <string> picked;
+    in property <[string]> themes;
+    in-out property <int> chosen: -1;
+    in property <color> back: black;
+    in property <color> fore: white;
+    in property <color> accent: #b04fc4;
+    in-out property <string> notes;
+    out property <length> full: 100px + (view == 0 ? 176px : view == 3 ? 170px : view == 4 ? 350px : view == 5 ? 84px + mixes.length * 30px : view == 6 ? 262px : 262px);
+    callback media(int);
+    callback change(float);
+    callback change-brightness(float);
+    callback clear-notifs();
+    callback tray-click(int, bool);
+    callback mix(int, float);
+    callback select(int);
+    callback act(int, string, bool);
+    in property <bool> radio-on;
+    callback radio(int, bool);
+    callback noted(string);
+    callback theme(int);
+    callback tune(int, float);
+    in property <[float]> values;
+    callback keep();
+    callback remove();
+    callback toggle-hide();
+    callback open-drawer(int);
+    callback close-drawer(bool); // true = right, false = left
+    callback pick-audio(bool, string);
+    callback refresh-audio();
+
+    in property <string> name: "Island";
+    title: root.name;
+    no-frame: true;
+    always-on-top: true;
+    background: transparent;
+    preferred-width: 940px;
+    preferred-height: 460px;
+    default-font-family: "Segoe UI Variable Text";
+
+    // Optional left side drawer
+    if root.left-panel != 0: SideDrawer {
+        x: (parent.width - 420px) / 2 - self.width - 12px;
+        y: 12px;
+        kind: root.left-panel;
+        back: root.back;
+        fore: root.fore;
+        accent: root.accent;
+        items: root.items;
+        outputs: root.audio-outputs;
+        inputs: root.audio-inputs;
+        radio-on: root.radio-on;
+        busy: root.busy;
+        status-text: root.status-text;
+        visible: root.open;
+        close => { root.close-drawer(false); }
+        refresh => { if (root.left-panel == 3) { root.refresh-audio(); } else { root.select(root.left-panel); } }
+        toggle-radio(on) => { root.radio(root.left-panel, on); }
+        open-system => { root.act(root.left-panel, "__open_app__", false); }
+        pick-audio(is_out, name) => { root.pick-audio(is_out, name); }
+    }
+
+    // Optional right side drawer
+    if root.right-panel != 0: SideDrawer {
+        x: (parent.width + 420px) / 2 + 12px;
+        y: 12px;
+        kind: root.right-panel;
+        back: root.back;
+        fore: root.fore;
+        accent: root.accent;
+        items: root.items;
+        outputs: root.audio-outputs;
+        inputs: root.audio-inputs;
+        radio-on: root.radio-on;
+        busy: root.busy;
+        status-text: root.status-text;
+        visible: root.open;
+        close => { root.close-drawer(true); }
+        refresh => { if (root.right-panel == 3) { root.refresh-audio(); } else { root.select(root.right-panel); } }
+        toggle-radio(on) => { root.radio(root.right-panel, on); }
+        open-system => { root.act(root.right-panel, "__open_app__", false); }
+        pick-audio(is_out, name) => { root.pick-audio(is_out, name); }
+    }
+
+    // Single clipped panel container — smooth resize & fade
+    panel := Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: 1px;
+        width: root.open ? 420px : 520px;
+        height: root.open ? root.full - 2px : 38px;
+        border-radius: root.open ? 30px : 19px;
+        background: root.back;
+        border-width: 1px;
+        border-color: root.fore.with-alpha(0.12);
+        clip: true;
+
+        animate width { duration: 220ms; easing: ease-out; }
+        animate height { duration: 260ms; easing: ease-out; }
+        animate border-radius { duration: 220ms; easing: ease-out; }
+
+        // Compact bar content
+        Rectangle {
+            x: (parent.width - 520px) / 2;
+            y: -1px;
+            width: 520px;
+            height: 38px;
+            visible: !root.open && root.compact-allowed;
+            TouchArea { clicked => { root.open = true; } }
+            Text { x: 18px; width: 70px; text: root.time; color: root.fore; font-size: 13px; font-weight: 700; vertical-alignment: center; }
+            for code[i] in ["\u{e892}", root.playing ? "\u{e769}" : "\u{e768}", "\u{e893}"]: Chip { x: 92px + i * 30px; y: 4px; width: 28px; icon: code; ink: root.fore; glow: root.accent; clicked => { root.media(6 + i); } }
+            Text { x: 190px; width: 160px; text: root.song == "" ? "Nothing playing" : root.song; color: root.fore; font-size: 12px; overflow: elide; vertical-alignment: center; }
+            Chip { x: 362px; y: 4px; width: 32px; icon: "\u{e701}"; ink: root.fore; glow: root.accent; clicked => { root.open = true; root.select(1); } }
+            Chip { x: 398px; y: 4px; width: 32px; icon: "\u{e767}"; ink: root.fore; glow: root.accent; clicked => { root.open = true; root.select(5); } }
+            Text { x: 436px; y: 0px; width: 26px; height: 38px; text: root.battery-icon; font-family: "Segoe Fluent Icons"; font-size: 18px; color: root.charging ? #46d369 : root.fore; horizontal-alignment: center; vertical-alignment: center; }
+            Text { x: 466px; y: 0px; width: 42px; height: 38px; text: root.battery; color: root.fore; font-size: 12px; vertical-alignment: center; }
+        }
+
+        // Expanded content
+        Rectangle {
+            x: (parent.width - 420px) / 2;
+            y: -1px;
+            width: 420px;
+            height: root.full;
+            visible: root.open;
+            Text { x: 24px; y: 14px; height: 26px; text: root.time; color: root.fore; font-size: 19px; font-weight: 700; vertical-alignment: center; }
+
+            // Status pill when searching/connecting/updating
+            if root.status-text != "": Rectangle {
+                x: 126px; y: 14px; width: 150px; height: 26px; border-radius: 13px;
+                background: root.busy ? root.accent.with-alpha(0.28) : root.fore.with-alpha(0.1);
+                Text { x: 10px; width: 130px; height: 26px; text: root.status-text; color: root.fore; font-size: 11px; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
+            }
+
+            // Hide / auto-hide button (hides island until top hover)
+            Chip { x: 286px; y: 12px; width: 32px; icon: "\u{e718}"; ink: root.fore; glow: root.accent; on: root.hidden; clicked => { root.toggle-hide(); } }
+            Chip { x: 326px; y: 12px; width: 32px; icon: "\u{e721}"; ink: root.fore; glow: root.accent; clicked => { root.media(20); } }
+            Chip { x: 366px; y: 12px; width: 32px; icon: "\u{e711}"; ink: root.fore; glow: root.accent; clicked => { root.media(99); } }
+
+            for name[i] in ["Player", "Wi-Fi", "BT", "Notes", "Theme", "Sound", "Notif"]: Chip {
+                x: 16px + i * 56px; y: 52px; width: 53px; font-sz: 10px;
+                label: name; ink: root.fore; glow: root.accent;
+                on: root.view == i;
+                clicked => { root.select(i); }
+            }
+            if root.view == 0: Rectangle {
+                x: 0px; y: 94px; width: 420px; height: 176px;
+                Text { x: 24px; y: 0px; width: 372px; overflow: elide; color: root.fore; font-size: 15px; font-weight: 700; text: root.song == "" ? "Nothing is playing" : root.song; }
+                Text { x: 24px; y: 22px; width: 372px; overflow: elide; color: root.fore.with-alpha(0.6); font-size: 12px; text: root.artist; }
+                for code[i] in ["\u{e892}", root.playing ? "\u{e769}" : "\u{e768}", "\u{e893}"]: Chip { x: 138px + i * 50px; y: 40px; width: 44px; icon: code; ink: root.fore; glow: root.accent; clicked => { root.media(6 + i); } }
+                Chip { x: 20px; y: 76px; width: 36px; icon: "\u{e767}"; ink: root.fore; glow: root.accent; clicked => { root.media(1); } }
+                Bar-slider { x: 68px; y: 80px; width: 328px; value: root.level; ink: root.fore; glow: root.accent; moved-to(v) => { root.change(v); } }
+                // Quick Settings toggles (Awake, Snip, Clipboard, Settings, Lock)
+                Chip { x: 20px; y: 112px; width: 72px; font-sz: 10.5px; label: "Awake"; on: root.awake-on; ink: root.fore; glow: root.accent; clicked => { root.media(14); } }
+                Chip { x: 96px; y: 112px; width: 72px; font-sz: 10.5px; label: "Snip"; ink: root.fore; glow: root.accent; clicked => { root.media(10); } }
+                Chip { x: 172px; y: 112px; width: 72px; font-sz: 10.5px; label: "Clip"; ink: root.fore; glow: root.accent; clicked => { root.media(13); } }
+                Chip { x: 248px; y: 112px; width: 72px; font-sz: 10.5px; label: "Settings"; ink: root.fore; glow: root.accent; clicked => { root.media(11); } }
+                Chip { x: 324px; y: 112px; width: 72px; font-sz: 10.5px; label: "Lock"; ink: root.fore; glow: root.accent; clicked => { root.media(15); } }
+                if root.has-brightness: Chip { x: 20px; y: 146px; width: 36px; height: 24px; icon: "\u{e706}"; ink: root.fore; glow: root.accent; clicked => {} }
+                if root.has-brightness: Bar-slider { x: 68px; y: 147px; width: 328px; value: root.brightness; ink: root.fore; glow: root.accent; moved-to(v) => { root.change-brightness(v); } }
+                if !root.has-brightness && root.tray-items.length > 0: Text { x: 22px; y: 148px; text: "Tray:"; color: root.fore.with-alpha(0.6); font-size: 11px; }
+                if !root.has-brightness && root.tray-items.length > 0: HorizontalLayout {
+                    x: 58px; y: 144px; height: 26px; spacing: 6px;
+                    for ti[tidx] in root.tray-items: Rectangle {
+                        width: 26px; height: 26px; border-radius: 6px;
+                        background: tt.has-hover ? root.fore.with-alpha(0.2) : root.fore.with-alpha(0.08);
+                        Image { width: 16px; height: 16px; source: ti.icon; image-fit: contain; }
+                        tt := TouchArea {
+                            clicked => { root.tray-click(tidx, false); }
+                            pointer-event(ev) => {
+                                if (ev.kind == PointerEventKind.up && ev.button == PointerEventButton.right) { root.tray-click(tidx, true); }
+                            }
+                        }
+                    }
+                }
+            }
+            if root.view == 1 || root.view == 2: Rectangle {
+                x: 0px; y: 94px; width: 420px; height: 262px;
+                Flickable {
+                    x: 12px; width: 396px; height: 220px;
+                    content-height: root.items.length * 48px + 44px;
+                    for item[i] in root.items: Rectangle {
+                        property <bool> chosen: root.picked == item.name;
+                        x: 0px; y: i * 48px; width: 396px; height: 46px; border-radius: 8px;
+                        background: chosen || tap.has-hover ? root.fore.with-alpha(0.1) : transparent;
+                        tap := TouchArea { clicked => { root.picked = item.name; } }
+                        Rectangle { x: 0px; y: 10px; width: 3px; height: 26px; background: item.connected ? root.accent : transparent; }
+                        Text { x: 14px; width: 24px; text: root.view == 1 ? "\u{e701}" : "\u{e702}"; font-family: "Segoe Fluent Icons"; font-size: 18px; color: root.fore; vertical-alignment: center; }
+                        if item.secure: Text { x: 30px; y: 24px; text: "\u{e72e}"; font-family: "Segoe Fluent Icons"; font-size: 9px; color: root.fore; }
+                        Text { x: 50px; y: 6px; width: 230px; text: item.name; color: root.fore; font-size: 13px; overflow: elide; }
+                        Text { x: 50px; y: 25px; width: 230px; text: item.detail; color: root.fore.with-alpha(0.6); font-size: 11px; overflow: elide; }
+                        if chosen: Chip {
+                            x: 288px; y: 8px; width: 100px; ink: root.fore; glow: root.accent; on: true;
+                            label: item.connected && root.view == 1 ? "Disconnect" : "Connect";
+                            clicked => { root.act(root.view, item.name, item.connected); }
+                        }
+                    }
+                }
+                Chip { x: 20px; y: 228px; width: 176px; label: "More settings"; ink: root.fore; glow: root.accent; on: root.right-panel == root.view || root.left-panel == root.view; clicked => { root.open-drawer(root.view); } }
+                Chip { x: 204px; y: 228px; width: 58px; label: "On"; ink: root.fore; glow: root.accent; on: root.radio-on; clicked => { root.radio(root.view, true); } }
+                Chip { x: 268px; y: 228px; width: 58px; label: "Off"; ink: root.fore; glow: root.accent; on: !root.radio-on; clicked => { root.radio(root.view, false); } }
+                Chip { x: 334px; y: 228px; width: 66px; icon: "\u{e72c}"; ink: root.fore; glow: root.accent; clicked => { root.select(root.view); } }
+            }
+            if root.view == 3: Rectangle {
+                x: 20px; y: 94px; width: 380px; height: 158px; border-radius: 12px; background: root.fore.with-alpha(0.08); clip: true;
+                TextInput {
+                    x: 12px; y: 10px; width: 356px; height: 138px;
+                    text <=> root.notes;
+                    single-line: false; wrap: word-wrap; color: root.fore; font-size: 13px;
+                    edited => { root.noted(self.text); }
+                }
+            }
+            if root.view == 4: Rectangle {
+                x: 0px; y: 94px; width: 420px; height: 350px;
+                for name[i] in root.themes: Chip {
+                    x: 20px + mod(i, 5) * 77px; y: floor(i / 5) * 34px; width: 72px;
+                    label: name; ink: root.fore; glow: root.accent; on: root.chosen == i;
+                    clicked => { root.theme(i); }
+                }
+                for name[i] in ["Background", "Accent", "Words"]: Text { x: 20px; y: 70px + i * 80px; text: name; color: root.fore; font-size: 12px; font-weight: 700; }
+                for value[k] in root.values: Rectangle {
+                    x: 0px; y: 86px + floor(k / 3) * 80px + mod(k, 3) * 20px; width: 420px; height: 22px;
+                    Text { x: 24px; height: 22px; text: mod(k, 3) == 0 ? "R" : mod(k, 3) == 1 ? "G" : "B"; color: root.fore; font-size: 11px; vertical-alignment: center; }
+                    Bar-slider { x: 44px; y: 0px; width: 352px; value: value; ink: root.fore; glow: mod(k, 3) == 0 ? #e5484d : mod(k, 3) == 1 ? #46a758 : #3e8ede; moved-to(v) => { root.tune(k, v); } }
+                }
+                Chip { x: 20px; y: 312px; width: 186px; label: "Save as new theme"; ink: root.fore; glow: root.accent; clicked => { root.keep(); } }
+                Chip { x: 214px; y: 312px; width: 186px; label: "Remove selected"; ink: root.fore; glow: root.accent; clicked => { root.remove(); } }
+            }
+            if root.view == 5: Rectangle {
+                x: 0px; y: 94px; width: 420px; height: parent.height - 94px;
+                Bar-slider { x: 154px; y: 4px; width: 238px; value: root.level; ink: root.fore; glow: root.accent; moved-to(v) => { root.change(v); } }
+                Text { x: 24px; y: 4px; height: 22px; text: "Everything"; color: root.fore; font-size: 12px; vertical-alignment: center; }
+                for app[i] in root.mixes: Rectangle {
+                    x: 0px; y: 34px + i * 30px; width: 420px; height: 30px;
+                    Text { x: 24px; width: 120px; text: app.name; color: root.fore; font-size: 12px; overflow: elide; vertical-alignment: center; }
+                    Bar-slider { x: 154px; y: 4px; width: 238px; value: app.level; ink: root.fore; glow: root.accent; moved-to(v) => { root.mix(i, v); } }
+                }
+                Chip {
+                    x: 20px; y: 42px + root.mixes.length * 30px; width: 380px;
+                    label: "More sound"; ink: root.fore; glow: root.accent;
+                    on: root.right-panel == 3 || root.left-panel == 3;
+                    clicked => { root.refresh-audio(); root.open-drawer(3); }
+                }
+            }
+            if root.view == 6: Rectangle {
+                x: 0px; y: 94px; width: 420px; height: 262px;
+                if root.notif-list.length == 0: Text {
+                    x: 0px; y: 96px; width: 420px;
+                    text: "No notifications";
+                    color: root.fore.with-alpha(0.55); font-size: 13px; horizontal-alignment: center;
+                }
+                Flickable {
+                    x: 16px; y: 0px; width: 388px; height: 220px;
+                    content-height: max(220px, root.notif-list.length * 54px);
+                    for n[ni] in root.notif-list: Rectangle {
+                        x: 0px; y: ni * 54px; width: 388px; height: 48px; border-radius: 10px;
+                        background: root.fore.with-alpha(0.08);
+                        Text { x: 12px; y: 5px; width: 364px; text: n.app; color: root.accent; font-size: 11px; font-weight: 700; overflow: elide; }
+                        Text { x: 12px; y: 22px; width: 364px; text: n.message; color: root.fore; font-size: 11.5px; overflow: elide; }
+                    }
+                }
+                Chip { x: 20px; y: 228px; width: 184px; label: "Clear all"; ink: root.fore; glow: root.accent; clicked => { root.clear-notifs(); } }
+                Chip { x: 214px; y: 228px; width: 186px; label: "Action Center"; ink: root.fore; glow: root.accent; clicked => { root.media(3); } }
+            }
+        }
+    }
+}
+
+export component Preview inherits Window {
+    in property <string> name;
+    in property <image> picture;
+    in property <bool> is-picture;
+    in property <string> body;
+    callback dismiss();
+    callback moved-by(length, length);
+    title: "Preview";
+    no-frame: true;
+    always-on-top: true;
+    background: #161616;
+    preferred-width: 760px;
+    preferred-height: 540px;
+    Label { x: 20px; y: 10px; height: 32px; width: parent.width - 80px; text: root.name; overflow: elide; }
+    grip := TouchArea {
+        x: 0px; y: 0px; width: parent.width - 56px; height: 50px;
+        mouse-cursor: move;
+        moved => { if (self.pressed) { root.moved-by(self.mouse-x - self.pressed-x, self.mouse-y - self.pressed-y); } }
+    }
+    Rectangle {
+        x: parent.width - 48px; y: 10px; width: 36px; height: 32px; border-radius: 8px;
+        background: shut.has-hover ? #c42b1c : #ffffff1a;
+        Glyph { text: "\u{e711}"; font-size: 13px; horizontal-alignment: center; }
+        shut := TouchArea { clicked => { root.dismiss(); } }
+    }
+    if root.is-picture: Image { x: 20px; y: 54px; width: parent.width - 40px; height: parent.height - 74px; source: root.picture; image-fit: contain; }
+    if !root.is-picture: Text { x: 20px; y: 54px; width: parent.width - 40px; height: parent.height - 74px; text: root.body; color: #d8d8dc; wrap: word-wrap; overflow: elide; font-family: "Consolas"; }
+}
+
+export struct Choice { name: string, x: length, y: length }
+
+export component Wheel inherits Window {
+    in property <int> hot: -1;
+    in property <[Choice]> choices;
+    in property <string> label;
+    callback convert(string);
+    callback dismiss();
+    title: "Wheel";
+    no-frame: true;
+    always-on-top: true;
+    background: transparent;
+    preferred-width: 280px;
+    preferred-height: 280px;
+    Rectangle { width: 270px; height: 270px; border-radius: 135px; background: #161616f2; border-width: 1px; border-color: #ffffff26; }
+    Rectangle {
+        width: 82px; height: 82px; border-radius: 41px; background: middle.has-hover ? #ffffff1f : #ffffff0d;
+        Text { text: root.label; width: 76px; wrap: word-wrap; color: #f4f4f5; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
+        middle := TouchArea { clicked => { root.dismiss(); } }
+    }
+    for item[i] in root.choices: Rectangle {
+        x: 112px + item.x; y: 112px + item.y; width: 56px; height: 56px; border-radius: 28px;
+        background: press.has-hover || root.hot == i ? #b04fc4 : #ffffff1a;
+        Label { text: item.name; horizontal-alignment: center; }
+        press := TouchArea { clicked => { root.convert(item.name); } }
+    }
+}
+
+export component Toast inherits Window {
+    in property <string> app;
+    in property <string> message;
+    callback dismiss();
+    title: "Toast";
+    no-frame: true;
+    always-on-top: true;
+    background: transparent;
+    preferred-width: 420px;
+    preferred-height: 74px;
+    Rectangle { border-radius: 22px; background: #000000; border-width: 1px; border-color: #ffffff1c; }
+    Text { x: 22px; y: 12px; width: 376px; overflow: elide; text: root.app; color: #c58bd3; font-size: 12px; font-weight: 700; }
+    Text { x: 22px; y: 32px; width: 376px; height: 36px; wrap: word-wrap; overflow: elide; text: root.message; color: #f4f4f5; font-size: 13px; }
+    TouchArea { clicked => { root.dismiss(); } }
+}
+
+export component AltTab inherits Window {
+    in property <[SwitchItem]> items;
+    in property <int> selected: 0;
+    title: "AltTab";
+    no-frame: true;
+    always-on-top: true;
+    background: transparent;
+    preferred-width: 680px;
+    preferred-height: 150px;
+    Rectangle {
+        border-radius: 20px;
+        background: #161616f2;
+        border-width: 1px;
+        border-color: #ffffff26;
+    }
+    HorizontalLayout {
+        padding: 16px;
+        spacing: 10px;
+        alignment: center;
+        for item[i] in root.items: Rectangle {
+            width: 104px;
+            height: 112px;
+            border-radius: 12px;
+            background: i == root.selected ? #b04fc455 : #ffffff0e;
+            border-width: i == root.selected ? 2px : 1px;
+            border-color: i == root.selected ? #b04fc4 : #ffffff14;
+            VerticalLayout {
+                padding: 10px;
+                spacing: 8px;
+                alignment: center;
+                HorizontalLayout {
+                    alignment: center;
+                    Image { width: 44px; height: 44px; source: item.icon; image-fit: contain; image-rendering: smooth; }
+                }
+                Text {
+                    text: item.title;
+                    color: #f4f4f5;
+                    font-size: 11px;
+                    horizontal-alignment: center;
+                    overflow: elide;
+                }
+            }
+        }
+    }
+}
+
+export component RunDialog inherits Window {
+    in-out property <string> command: "";
+    callback run(string);
+    callback dismiss();
+    public function focus-input() {
+        run-input.focus();
+        run-input.select-all();
+    }
+    title: "RunDialog";
+    no-frame: true;
+    always-on-top: true;
+    background: transparent;
+    preferred-width: 420px;
+    preferred-height: 136px;
+    default-font-family: "Segoe UI Variable Text";
+    FocusScope {
+        capture-key-pressed(ev) => {
+            if (ev.text == Key.Escape) { root.dismiss(); return accept; }
+            reject
+        }
+        Rectangle {
+            border-radius: 16px;
+            background: #161616f5;
+            border-width: 1px;
+            border-color: #ffffff26;
+        }
+        Label { x: 18px; y: 12px; text: "Run"; font-size: 15px; }
+        Rectangle {
+            x: 18px; y: 44px; width: 384px; height: 36px; border-radius: 10px;
+            background: #ffffff14; border-width: 1px; border-color: run-input.has-focus ? #b04fc4 : #ffffff1f;
+            if run-input.text == "": Text { x: 12px; text: "Type a program, folder, URL, or command..."; color: #9a9aa2; font-size: 12.5px; vertical-alignment: center; }
+            run-input := TextInput {
+                x: 12px; width: 360px; height: 36px;
+                text <=> root.command;
+                color: #f4f4f5; font-size: 13px; vertical-alignment: center; single-line: true;
+                accepted => { root.run(self.text); }
+            }
+        }
+        Rectangle {
+            x: 222px; y: 90px; width: 86px; height: 32px; border-radius: 8px;
+            background: ok-ta.has-hover ? #c56ad6 : #b04fc4;
+            Label { text: "OK"; horizontal-alignment: center; font-size: 12.5px; }
+            ok-ta := TouchArea { clicked => { root.run(root.command); } }
+        }
+        Rectangle {
+            x: 316px; y: 90px; width: 86px; height: 32px; border-radius: 8px;
+            background: cancel-ta.has-hover ? #ffffff24 : #ffffff12;
+            Label { text: "Cancel"; horizontal-alignment: center; font-size: 12.5px; }
+            cancel-ta := TouchArea { clicked => { root.dismiss(); } }
+        }
+    }
+}
+
+export component WinXMenu inherits Window {
+    callback pick(int);
+    callback dismiss();
+    title: "WinXMenu";
+    no-frame: true;
+    always-on-top: true;
+    background: transparent;
+    preferred-width: 248px;
+    preferred-height: 446px;
+    default-font-family: "Segoe UI Variable Text";
+    FocusScope {
+        capture-key-pressed(ev) => {
+            if (ev.text == Key.Escape) { root.dismiss(); return accept; }
+            reject
+        }
+        Rectangle {
+            border-radius: 14px;
+            background: #161616f5;
+            border-width: 1px;
+            border-color: #ffffff26;
+        }
+        VerticalLayout {
+            padding: 6px;
+            spacing: 2px;
+            for item[i] in [
+                "Installed Apps",
+                "Device Manager",
+                "Disk Management",
+                "Event Viewer",
+                "System",
+                "Terminal",
+                "Terminal (Admin)",
+                "Task Manager",
+                "Settings",
+                "File Explorer",
+                "Run",
+                "Lock",
+                "Sleep",
+                "Restart",
+                "Shut down",
+            ]: Rectangle {
+                height: 27px; border-radius: 6px;
+                background: xta.has-hover ? #ffffff22 : transparent;
+                Text { x: 12px; height: parent.height; text: item; color: #f4f4f5; font-size: 12px; vertical-alignment: center; }
+                xta := TouchArea { clicked => { root.pick(i); } }
+            }
+        }
+    }
+}
