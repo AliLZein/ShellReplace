@@ -1,5 +1,5 @@
 // What the drop-down's buttons show: networks, devices, notes and themes
-use crate::{Island, Row};
+use crate::{Bar, Dock, Island, Row};
 use slint::{Color, ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::{
     cell::RefCell,
@@ -11,6 +11,8 @@ use std::{
 };
 
 type Theme = (String, [u8; 9]); // background, accent, words: r g b each
+
+const THEME_PRESETS_MARKER: &str = "# shellreplace-presets-v1";
 
 const SCAN_TTL: Duration = Duration::from_secs(4);
 
@@ -143,18 +145,9 @@ fn clear_status_later(weak: slint::Weak<Island>, ms: u64) {
 
 fn themes() -> Vec<Theme> {
     let Ok(text) = std::fs::read_to_string(file("topbar_themes.txt")) else {
-        return [
-            ("Midnight", [0, 0, 0, 176, 79, 196]),
-            ("Plum", [42, 18, 56, 214, 122, 232]),
-            ("Ocean", [8, 30, 52, 56, 170, 230]),
-            ("Forest", [14, 36, 26, 92, 196, 128]),
-            ("Snow", [240, 240, 244, 120, 80, 200]),
-        ]
-        .into_iter()
-        .filter_map(|(n, c)| Some((n.to_string(), full(c.to_vec())?)))
-        .collect();
+        return built_in_themes();
     };
-    text.lines()
+    let mut list: Vec<Theme> = text.lines()
         .filter_map(|line| {
             let (name, numbers) = line.split_once('=')?;
             Some((
@@ -162,14 +155,33 @@ fn themes() -> Vec<Theme> {
                 full(numbers.split(',').filter_map(|n| n.trim().parse().ok()).collect())?,
             ))
         })
-        .collect()
+        .collect();
+    if !text.lines().any(|line| line.trim() == THEME_PRESETS_MARKER) {
+        for theme in built_in_themes() {
+            if !list.iter().any(|saved| saved.0 == theme.0) {
+                list.push(theme);
+            }
+        }
+    }
+    list
+}
+
+fn built_in_themes() -> Vec<Theme> {
+    [
+        ("TopBar - Aurora", [13, 20, 30, 72, 196, 190, 232, 242, 244]),
+        ("Pixel Duo", [9, 13, 22, 44, 255, 164, 239, 247, 255]),
+    ]
+    .into_iter()
+    .map(|(name, colors)| (name.to_string(), colors))
+    .collect()
 }
 
 fn store_themes(list: &[Theme]) {
-    let text: Vec<String> = list
+    let mut text: Vec<String> = list
         .iter()
         .map(|(n, c)| format!("{n}={}", c.map(|v| v.to_string()).join(",")))
         .collect();
+    text.insert(0, THEME_PRESETS_MARKER.to_string());
     let _ = std::fs::write(file("topbar_themes.txt"), text.join("\n"));
 }
 
@@ -183,8 +195,20 @@ fn paint_ui(island: &Island, c: [u8; 9]) {
     island.set_fore(Color::from_rgb_u8(c[6], c[7], c[8]));
 }
 
-fn apply_ui(island: &Island, c: [u8; 9]) {
+fn apply_ui(island: &Island, c: [u8; 9], bar: Option<&Bar>, dock: Option<&Dock>) {
     paint_ui(island, c);
+    if let Some(bar) = bar {
+        bar.set_back(Color::from_rgb_u8(c[0], c[1], c[2]));
+        bar.set_accent(Color::from_rgb_u8(c[3], c[4], c[5]));
+        bar.set_fore(Color::from_rgb_u8(c[6], c[7], c[8]));
+        bar.set_pixel_art(pixel_palette(c));
+    }
+    if let Some(dock) = dock {
+        dock.set_back(Color::from_rgb_u8(c[0], c[1], c[2]));
+        dock.set_accent(Color::from_rgb_u8(c[3], c[4], c[5]));
+        dock.set_fore(Color::from_rgb_u8(c[6], c[7], c[8]));
+        dock.set_pixel_art(pixel_palette(c));
+    }
     let values: Vec<f32> = c.iter().map(|v| *v as f32 / 255.0).collect();
     let shown = island.get_values();
     if shown.row_count() == 9 {
@@ -196,12 +220,18 @@ fn apply_ui(island: &Island, c: [u8; 9]) {
     }
 }
 
+fn pixel_palette(c: [u8; 9]) -> bool {
+    c == [9, 13, 22, 44, 255, 164, 239, 247, 255]
+}
+
 fn names(island: &Island, list: &[Theme]) {
     island.set_themes(model(list.iter().map(|t| t.0.clone()).collect()));
 }
 
-pub fn setup(island: &Island) {
+pub fn setup(island: &Island, bar: &Bar, dock: &Dock) {
     let list = Rc::new(RefCell::new(themes()));
+    let bar = bar.as_weak();
+    let dock = dock.as_weak();
     let saved: Vec<u8> = std::fs::read_to_string(file("topbar_theme.txt"))
         .unwrap_or_default()
         .split(',')
@@ -217,7 +247,7 @@ pub fn setup(island: &Island) {
     let dirty_notes = Rc::new(RefCell::new(false));
 
     names(island, &list.borrow());
-    apply_ui(island, *now.borrow());
+    apply_ui(island, *now.borrow(), bar.upgrade().as_ref(), dock.upgrade().as_ref());
     island.set_notes(notes_buf.borrow().as_str().into());
 
     // Flush dirty theme/notes on a gentle background timer instead of per-keystroke/per-drag
@@ -401,8 +431,8 @@ pub fn setup(island: &Island) {
         }
     });
 
-    let (weak, all, current, dirty_theme_cb) =
-        (island.as_weak(), list.clone(), now.clone(), dirty_theme.clone());
+    let (weak, all, current, dirty_theme_cb, bar_ref, dock_ref) =
+        (island.as_weak(), list.clone(), now.clone(), dirty_theme.clone(), bar.clone(), dock.clone());
     island.on_theme(move |i| {
         if let (Some(island), Some(theme)) = (weak.upgrade(), all.borrow().get(i as usize)) {
             let c = theme.1;
@@ -410,14 +440,17 @@ pub fn setup(island: &Island) {
             *current.borrow_mut() = c;
             *dirty_theme_cb.borrow_mut() = false;
             island.set_chosen(i);
-            apply_ui(&island, c);
+            let bar = bar_ref.upgrade();
+            let dock = dock_ref.upgrade();
+            apply_ui(&island, c, bar.as_ref(), dock.as_ref());
             set_status(&island, &format!("Theme: {theme_name}"), false);
             clear_status_later(island.as_weak(), 900);
             std::thread::spawn(move || store_theme(c));
         }
     });
 
-    let (weak, current, dirty_theme_cb) = (island.as_weak(), now.clone(), dirty_theme.clone());
+    let (weak, current, dirty_theme_cb, bar_ref, dock_ref) =
+        (island.as_weak(), now.clone(), dirty_theme.clone(), bar.clone(), dock.clone());
     island.on_tune(move |channel, value| {
         let Some(island) = weak.upgrade() else { return };
         let c = {
@@ -426,7 +459,9 @@ pub fn setup(island: &Island) {
             *guard
         };
         *dirty_theme_cb.borrow_mut() = true;
-        apply_ui(&island, c);
+        let bar = bar_ref.upgrade();
+        let dock = dock_ref.upgrade();
+        apply_ui(&island, c, bar.as_ref(), dock.as_ref());
     });
 
     let (weak, all, current) = (island.as_weak(), list.clone(), now.clone());

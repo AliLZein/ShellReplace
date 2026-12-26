@@ -18,9 +18,6 @@ ping -n 2 127.0.0.1 >nul
 :: Start your custom TopBar (bar, dock, island)
 start "" "%RELEASE_DIR%\topbar.exe"
 
-:: Start rust-search in the background if you built it
-if exist "%RELEASE_DIR%\rust-search.exe" (
-    start "" "%RELEASE_DIR%\rust-search.exe"
-)
-
-echo Done! All background components are starting.
+:: WinRust utilities are catalogued by the launcher when built under ..\WinRust\target\release.
+:: They remain on-demand so utility windows and shell hooks do not consume memory at idle.
+echo Done! TopBar is starting; installed WinRust utilities are available from the launcher.

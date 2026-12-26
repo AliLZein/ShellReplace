@@ -52,6 +52,7 @@ impl Theme {
 }
 
 const LOOK_CODE_PREFIX: &str = "WINRUST-LOOK-1:";
+const THEME_PRESETS_MARKER: &str = "# winrust-presets-v1";
 const B64URL: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 
 pub(super) fn b64url_encode(data: &[u8]) -> String {
@@ -104,12 +105,48 @@ pub(super) fn b64url_decode(s: &str) -> Option<Vec<u8>> {
 
 /// The saved templates, oldest first.
 pub fn themes() -> Vec<Theme> {
+    let Some(text) = read_file("themes.txt") else {
+        return builtin_themes();
+    };
     // (a byte order mark, left by an editor or a script, is not a part of the first name)
-    read_file("themes.txt").unwrap_or_default().trim_start_matches('\u{FEFF}').lines().filter_map(Theme::parse).collect()
+    let mut list: Vec<Theme> = text.trim_start_matches('\u{FEFF}').lines().filter_map(Theme::parse).collect();
+    if !text.lines().any(|line| line.trim() == THEME_PRESETS_MARKER) {
+        for theme in builtin_themes() {
+            if !list.iter().any(|saved| saved.name == theme.name) {
+                list.push(theme);
+            }
+        }
+    }
+    list
+}
+
+fn builtin_themes() -> Vec<Theme> {
+    use super::{Style, rgb};
+    vec![
+        Theme {
+            name: "WinRust - Forge".into(),
+            style: Style::Ruby,
+            colors: [
+                rgb(25, 16, 20), rgb(77, 42, 48), rgb(45, 28, 34), rgb(62, 35, 43),
+                rgb(255, 142, 92), rgb(255, 239, 230), rgb(193, 157, 151),
+            ],
+            opacity: 94,
+        },
+        Theme {
+            name: "Pixel Duo".into(),
+            style: Style::Terminal,
+            colors: [
+                rgb(9, 13, 22), rgb(30, 43, 62), rgb(17, 26, 42), rgb(29, 43, 64),
+                rgb(44, 255, 164), rgb(239, 247, 255), rgb(124, 157, 179),
+            ],
+            opacity: 100,
+        },
+    ]
 }
 
 pub fn save_themes(t: &[Theme]) {
-    if write_file("themes.txt", &t.iter().map(|t| t.line() + "\n").collect::<String>()).is_ok() && windows_looks::reload() {
+    let text = format!("{THEME_PRESETS_MARKER}\n{}", t.iter().map(|t| t.line() + "\n").collect::<String>());
+    if write_file("themes.txt", &text).is_ok() && windows_looks::reload() {
         broadcast();
     }
 }
@@ -138,5 +175,19 @@ pub fn reset_all() {
     set_alttab_per_monitor(false);
     let _ = try_set_corners(Corners::Style);
     Theme { name: String::new(), style: Style::Normal, colors: [u32::MAX; 7], opacity: 100 }.apply();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::builtin_themes;
+    use crate::style::Style;
+
+    #[test]
+    fn built_in_looks_include_forge_and_pixel_duo() {
+        let themes = builtin_themes();
+        assert_eq!(themes.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), ["WinRust - Forge", "Pixel Duo"]);
+        assert_eq!(themes[1].style, Style::Terminal);
+        assert_eq!(themes[1].colors[4], crate::style::rgb(44, 255, 164));
+    }
 }
 

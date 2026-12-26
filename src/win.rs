@@ -135,6 +135,20 @@ pub fn file_icon(path: &str) -> Option<slint::Image> {
     })
 }
 
+/// Launcher tiles are 36px wide; keeping their cached icons at 64px avoids retaining full desktop-sized bitmaps.
+pub fn launcher_icon(path: &str) -> Option<slint::Image> {
+    thread_local! {
+        static LAUNCHER_ICONS: std::cell::RefCell<std::collections::HashMap<String, Option<slint::Image>>> =
+            Default::default();
+    }
+    LAUNCHER_ICONS.with_borrow_mut(|icons| {
+        icons
+            .entry(path.to_string())
+            .or_insert_with(|| load_file_icon_sized(path, 64))
+            .clone()
+    })
+}
+
 /// The high-resolution icon Windows associates with a file extension or folder attributes.
 pub fn file_icon_for_ext(ext: &str, attrs: u32) -> Option<slint::Image> {
     thread_local! {
@@ -159,10 +173,14 @@ pub fn file_icon_for_ext(ext: &str, attrs: u32) -> Option<slint::Image> {
 }
 
 fn load_file_icon(path: &str) -> Option<slint::Image> {
-    load_shell_item_image(path, ICON_EXTRACT_SIZE)
-        .or_else(|| load_imagelist_icon(path, 4)) // SHIL_JUMBO (256x256)
-        .or_else(|| load_imagelist_icon(path, 2)) // SHIL_EXTRALARGE (48x48)
-        .or_else(|| load_imagelist_icon(path, 0)) // SHIL_LARGE (32x32)
+    load_file_icon_sized(path, ICON_CACHE_SIZE)
+}
+
+fn load_file_icon_sized(path: &str, cache_size: u32) -> Option<slint::Image> {
+    load_shell_item_image(path, ICON_EXTRACT_SIZE, cache_size)
+        .or_else(|| load_imagelist_icon(path, 4, cache_size)) // SHIL_JUMBO (256x256)
+        .or_else(|| load_imagelist_icon(path, 2, cache_size)) // SHIL_EXTRALARGE (48x48)
+        .or_else(|| load_imagelist_icon(path, 0, cache_size)) // SHIL_LARGE (32x32)
 }
 
 #[repr(C)]
@@ -418,7 +436,7 @@ fn activate_uwp_app(aumid: &str) -> bool {
     }
 }
 
-fn load_shell_item_image(path: &str, size: i32) -> Option<slint::Image> {
+fn load_shell_item_image(path: &str, size: i32, cache_size: u32) -> Option<slint::Image> {
     use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
     const SIIGBF_BIGGERSIZEOK: u32 = 0x01;
     const SIIGBF_ICONONLY: u32 = 0x04;
@@ -449,18 +467,18 @@ fn load_shell_item_image(path: &str, size: i32) -> Option<slint::Image> {
         if img_hr < 0 || hbm.is_null() {
             return None;
         }
-        let out = hbitmap_to_image(hbm, true, false);
+        let out = hbitmap_to_image_sized(hbm, true, false, cache_size);
         DeleteObject(hbm as _);
         out
     }
 }
 
-fn load_imagelist_icon(path: &str, shil: i32) -> Option<slint::Image> {
-    load_imagelist_icon_inner(path, 0, false, shil)
+fn load_imagelist_icon(path: &str, shil: i32, cache_size: u32) -> Option<slint::Image> {
+    load_imagelist_icon_inner(path, 0, false, shil, cache_size)
 }
 
 fn load_imagelist_icon_attrs(name: &str, attrs: u32, shil: i32) -> Option<slint::Image> {
-    load_imagelist_icon_inner(name, attrs, true, shil)
+    load_imagelist_icon_inner(name, attrs, true, shil, ICON_CACHE_SIZE)
 }
 
 fn load_imagelist_icon_inner(
@@ -468,6 +486,7 @@ fn load_imagelist_icon_inner(
     attrs: u32,
     use_attrs: bool,
     shil: i32,
+    cache_size: u32,
 ) -> Option<slint::Image> {
     const IID_IIMAGE_LIST: windows_sys::core::GUID = windows_sys::core::GUID {
         data1: 0x46eb5926,
@@ -505,7 +524,7 @@ fn load_imagelist_icon_inner(
             mem::transmute(release_vtbl[2]);
         release(img_list);
         // For SHIL_JUMBO (256x256), Windows parks small icons in the top-left corner.
-        hicon_to_image_checked(hicon, shil == 4)
+        hicon_to_image_checked_sized(hicon, shil == 4, cache_size)
     }
 }
 
@@ -598,6 +617,14 @@ pub fn hicon_borrowed_to_image(raw: isize) -> Option<slint::Image> {
 }
 
 fn hicon_to_image_checked(handle: HICON, reject_tiny_corner: bool) -> Option<slint::Image> {
+    hicon_to_image_checked_sized(handle, reject_tiny_corner, ICON_CACHE_SIZE)
+}
+
+fn hicon_to_image_checked_sized(
+    handle: HICON,
+    reject_tiny_corner: bool,
+    cache_size: u32,
+) -> Option<slint::Image> {
     unsafe {
         if handle.is_null() {
             return None;
@@ -608,7 +635,7 @@ fn hicon_to_image_checked(handle: HICON, reject_tiny_corner: bool) -> Option<sli
             return None;
         }
         let out = if !info.hbmColor.is_null() {
-            hbitmap_to_image(info.hbmColor, false, reject_tiny_corner)
+            hbitmap_to_image_sized(info.hbmColor, false, reject_tiny_corner, cache_size)
         } else {
             None
         };
@@ -621,14 +648,6 @@ fn hicon_to_image_checked(handle: HICON, reject_tiny_corner: bool) -> Option<sli
         DestroyIcon(handle);
         out
     }
-}
-
-fn hbitmap_to_image(
-    hbm: HBITMAP,
-    is_premultiplied: bool,
-    reject_tiny_corner: bool,
-) -> Option<slint::Image> {
-    hbitmap_to_image_sized(hbm, is_premultiplied, reject_tiny_corner, ICON_CACHE_SIZE)
 }
 
 fn hbitmap_to_image_sized(
@@ -1491,7 +1510,7 @@ pub fn recycle_bin_icon(full: bool) -> Option<slint::Image> {
         r"::{645FF040-5081-101B-9F08-00AA002F954E}"
     };
     let _ = full;
-    load_shell_item_image(clsid, ICON_EXTRACT_SIZE)
+    load_shell_item_image(clsid, ICON_EXTRACT_SIZE, ICON_CACHE_SIZE)
 }
 
 pub fn title_of(window: isize) -> String {

@@ -53,6 +53,18 @@ pub fn remember_taskbar() -> u32 {
 pub fn forget_taskbar() {
     let _ = std::fs::remove_file(saved_taskbar());
 }
+
+pub fn restore_shell() {
+    if let Some(state) = std::fs::read_to_string(saved_taskbar())
+        .ok()
+        .and_then(|text| text.trim().parse().ok())
+    {
+        taskbar_setting(state);
+    }
+    show_taskbar(true);
+    forget_taskbar();
+}
+
 pub fn show_taskbar(show: bool) {
     for class in ["Shell_TrayWnd", "Shell_SecondaryTrayWnd"] {
         unsafe {

@@ -6,13 +6,11 @@ A lightweight Windows 11 desktop shell built in Rust and Slint, featuring a cust
 
 - **Top Bar & Dynamic Island:** Displays active app info, date/time, battery, keyboard language, system controls, media playback, audio device switching, volume mixer, and hover-triggered drawers.
 - **Custom Dock:** Pinned and running apps with active indicators, right-click context menu (pin/unpin, close), and launcher integration.
-- **App & File Launcher:** Fast search across installed apps, Start Menu/Desktop shortcuts, Steam games, local files, web search, and a built-in calculator.
+- **App & File Launcher:** Search across installed apps, Start Menu/Desktop shortcuts, Steam games, local files, web search, and a built-in calculator. Matching supports initials and reordered multi-word queries.
 - **Desktop Grid:** Full desktop icon replacement with double-click to open, right-click context menus, drag & drop, rename, delete, recycle bin, wallpaper support, multi-monitor, and auto-arrange.
-- **WinRust Integration:** Automatically detects and lists sibling WinRust executables inside the launcher when built in the same workspace:
-  - **Rust Explorer** (`rust-explorer.exe`)
-  - **Rust Settings** (`rust-settings.exe`)
-  - **Task Manager (Rust)** (`rtaskmgr-win32.exe`)
-  - **WinTools** (`wintools.exe`)
+- **WinRust Integration:** Lists built WinRust utilities from `WinRust\target\release` in the launcher. Utilities start on demand; the separate WinRust TopBar is not started alongside ShellReplace's bar.
+- **Coordinated themes:** TopBar includes an Aurora palette, WinRust includes a Forge look, and both include a square, pixel-art-inspired Pixel Duo preset.
+- **Lean launcher icons:** Launcher icons are cached at 64px for 36px tiles; desktop icons retain their higher-resolution cache.
 - **Auto-Update:** Built into the launcher menu ("Check for Updates"). Fetches from `origin/main`, builds into a separate target dir, replaces the running executable, and restarts.
 - **Low Memory Footprint (~18 MB):** Uses Slint's `winit-software` backend to avoid heavy per-window DX12/WGPU swapchain overhead (reduced from ~860–940 MB idle RAM to ~18 MB).
 
@@ -25,6 +23,16 @@ From the root workspace directory:
 ```powershell
 cargo build --release --workspace
 ```
+
+To also build the optional WinRust launcher utilities:
+
+```powershell
+cd .\WinRust
+cargo build --release --workspace
+cd ..
+```
+
+The ShellReplace launcher detects those binaries in `WinRust\target\release`. It does not start them in the background.
 
 ### 2. Preview without replacing the shell
 
@@ -50,7 +58,7 @@ To make ShellReplace your full shell (replaces Explorer at sign-in):
 .\install_shell.bat
 ```
 
-This sets the registry value `HKCU\Software\Microsoft\Windows NT\CurrentVersion\Winlogon\Shell` to launch `run_hidden.vbs` → `topbar.exe` on sign-in. Sign out and back in to activate.
+This saves the previous per-user shell value, then sets `HKCU\Software\Microsoft\Windows NT\CurrentVersion\Winlogon\Shell` to launch `run_hidden.vbs` → `topbar.exe` on sign-in. Sign out and back in to activate.
 The hidden launcher starts the shell without waiting on network updates and restarts it if it exits unexpectedly. Restoring the Windows shell stops the restart loop.
 
 To undo:
@@ -58,6 +66,8 @@ To undo:
 ```powershell
 .\restore_shell.bat
 ```
+
+The restore script returns the previous shell registry value and restores TopBar's saved taskbar state before restarting Explorer. It also asks a built WinRust TopBar to run its own `--restore` path, if present.
 
 Or press Ctrl+Shift+Esc → "Run new task" → `explorer.exe`, then run `restore_shell.bat`.
 

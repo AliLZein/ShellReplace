@@ -10,7 +10,7 @@ fn scan(dir: &Path, found: &mut BTreeMap<String, (String, String)>) {
     for path in entries.flatten().map(|e| e.path()) {
         if path.is_dir() {
             scan(&path, found);
-        } else if path.extension().is_some_and(|e| ["lnk", "url", "exe"].iter().any(|x| e.eq_ignore_ascii_case(x))) {
+        } else if path.extension().is_some_and(|e| ["lnk", "url", "exe", "appref-ms"].iter().any(|x| e.eq_ignore_ascii_case(x))) {
             let name = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
             let key = name.to_lowercase();
             if !key.contains("uninstall") {
@@ -79,27 +79,43 @@ fn files() -> Vec<(String, String)> {
     out
 }
 
-/// Adds sibling WinRust executables living next to topbar.exe into the launcher.
+/// Adds the built WinRust utilities to the launcher without starting competing shell bars.
 fn winrust_tools(found: &mut BTreeMap<String, (String, String)>) {
     let Ok(exe) = std::env::current_exe() else { return };
     let Some(dir) = exe.parent() else { return };
     let tools = [
         ("Rust Explorer", "rust-explorer.exe"),
         ("Rust Settings", "rust-settings.exe"),
-        ("Task Manager (Rust)", "rtaskmgr-win32.exe"),
+        ("WinRust Task Manager", "rtaskmgr-win32.exe"),
         ("WinTools", "wintools.exe"),
+        ("WinRust Plugin Launcher", "plugin-launcher.exe"),
+        ("Disk Usage", "rs-du.exe"),
+        ("Photo Viewer", "photoview.exe"),
+        ("Wallpaper", "rs-wallpaper.exe"),
+        ("Debloat", "debloat.exe"),
+        ("Purge", "purge.exe"),
+        ("Rust Shortcuts", "rust-shortcuts.exe"),
+        ("Oxid Settings", "oxid-settings.exe"),
+        ("Spotify Bar", "view-bar-spotify.exe"),
+        ("Rusty Lyrics", "rusty-lyrics.exe"),
+        ("WizTree", "wiztree.exe"),
     ];
-    for (display_name, filename) in tools {
-        let path = dir.join(filename);
-        if path.exists() {
-            found.insert(
-                display_name.to_lowercase(),
-                (display_name.to_string(), path.to_string_lossy().into_owned()),
-            );
+    let mut roots = vec![dir.to_path_buf()];
+    if let Some(repo) = dir.parent().and_then(Path::parent) {
+        roots.push(repo.join(r"WinRust\target\release"));
+    }
+    for root in &roots {
+        for (display_name, filename) in tools {
+            let path = root.join(filename);
+            if path.is_file() {
+                found.entry(display_name.to_lowercase()).or_insert_with(|| {
+                    (display_name.to_string(), path.to_string_lossy().into_owned())
+                });
+            }
         }
     }
     // Without the external Rust Explorer, offer the built-in Files window.
-    if !dir.join("rust-explorer.exe").exists() {
+    if !roots.iter().any(|root| root.join("rust-explorer.exe").is_file()) {
         found.insert(
             "files".to_string(),
             ("Files".to_string(), crate::files::THIS_PC.to_string()),
@@ -135,7 +151,7 @@ fn load() -> Vec<(String, String, slint::Image)> {
                     .or_else(|| win::icon(r"C:\Windows\explorer.exe"))
                     .unwrap_or_default()
             } else {
-                win::file_icon(&path).unwrap_or_default()
+                win::launcher_icon(&path).unwrap_or_default()
             };
             (key, (name, path, icon))
         })
@@ -153,6 +169,67 @@ fn load() -> Vec<(String, String, slint::Image)> {
     }
 
     items.into_values().collect()
+}
+
+fn search_score(name: &str, query: &str) -> Option<u8> {
+    let query = query.trim().to_lowercase();
+    if query.is_empty() {
+        return Some(0);
+    }
+    let lower = name.to_lowercase();
+    let terms: Vec<&str> = query.split_whitespace().collect();
+    if terms.is_empty() {
+        return Some(0);
+    }
+    let words: Vec<&str> = lower.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    let initials: String = words.iter().filter_map(|w| w.chars().next()).collect();
+    let compact_name: String = lower.chars().filter(|c| c.is_alphanumeric()).collect();
+    let compact_query: String = query.chars().filter(|c| c.is_alphanumeric()).collect();
+    if lower.starts_with(&query) {
+        Some(0)
+    } else if words.iter().any(|word| word.starts_with(&query)) {
+        Some(1)
+    } else if compact_query.chars().count() >= 2 && initials.starts_with(&compact_query) {
+        Some(2)
+    } else if terms.len() > 1 && terms.iter().all(|term| words.iter().any(|word| word.starts_with(term))) {
+        Some(3)
+    } else if lower.contains(&query) || (!compact_query.is_empty() && compact_name.contains(&compact_query)) {
+        Some(4)
+    } else {
+        None
+    }
+}
+
+fn item_search_score(item: &Item, query: &str) -> Option<u8> {
+    let name_score = search_score(&item.0, query);
+    let path_score = Path::new(&item.1)
+        .file_stem()
+        .and_then(|name| name.to_str())
+        .and_then(|name| search_score(name, query));
+    match (name_score, path_score) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (Some(score), None) | (None, Some(score)) => Some(score),
+        (None, None) => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Item, item_search_score, search_score};
+
+    #[test]
+    fn search_matches_abbreviations_and_reordered_terms() {
+        assert_eq!(search_score("Visual Studio Code", "vsc"), Some(2));
+        assert_eq!(search_score("Visual Studio Code", "code visual"), Some(3));
+        assert_eq!(search_score("Visual Studio Code", "  visual studio  "), Some(0));
+        assert_eq!(search_score("Visual Studio Code", "notepad"), None);
+    }
+
+    #[test]
+    fn search_also_matches_the_shortcut_or_executable_name() {
+        let item: Item = ("Calculator".into(), r"C:\Apps\calc-pro.exe".into(), Default::default());
+        assert_eq!(item_search_score(&item, "calc"), Some(0));
+    }
 }
 
 type Item = (String, String, slint::Image);
@@ -191,7 +268,7 @@ fn recent() -> Vec<String> {
 
 fn file_item(path: &str) -> Item {
     let name = Path::new(path).file_name().unwrap_or_default().to_string_lossy().into_owned();
-    (name, path.to_string(), win::file_icon(path).unwrap_or_default())
+    (name, path.to_string(), win::launcher_icon(path).unwrap_or_default())
 }
 
 fn on_desktop(path: &str) -> bool {
@@ -199,10 +276,9 @@ fn on_desktop(path: &str) -> bool {
 }
 
 fn build(apps: &[Item], files_index: &std::cell::OnceCell<Vec<(String, String)>>, text: &str) -> Grid {
-    let query = text.to_lowercase();
-    let mut matching: Vec<&Item> = apps.iter().filter(|a| a.0.to_lowercase().contains(&query)).collect();
-    // The best match leads, so Enter opens it
-    matching.sort_by_key(|a| !a.0.to_lowercase().starts_with(&query));
+    let query = text.trim().to_lowercase();
+    let mut matching: Vec<&Item> = apps.iter().filter(|a| item_search_score(a, &query).is_some()).collect();
+    matching.sort_by_key(|a| (item_search_score(a, &query).unwrap_or(u8::MAX), a.0.to_lowercase()));
     let top = (!query.is_empty()).then(|| matching.first().map(|a| (*a).clone())).flatten();
     if top.is_some() {
         matching.remove(0);

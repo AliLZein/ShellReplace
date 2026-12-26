@@ -214,6 +214,7 @@ pub fn setup(main_island: &Island, main_dock: &Dock) -> impl Fn() -> bool + 'sta
             sync_prop!(dock, md, get_back, set_back);
             sync_prop!(dock, md, get_accent, set_accent);
             sync_prop!(dock, md, get_fore, set_fore);
+            sync_prop!(dock, md, get_pixel_art, set_pixel_art);
 
             let scale = dock.window().scale_factor();
             let px = |v: f32| (v * scale) as i32;

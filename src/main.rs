@@ -275,6 +275,10 @@ fn main() -> Result<(), slint::PlatformError> {
     // or `--explorer`), before the shell's single-instance lock.
     {
         let args: Vec<String> = std::env::args().skip(1).collect();
+        if args.iter().any(|a| a == "--restore") {
+            system::restore_shell();
+            return Ok(());
+        }
         let files_mode = args.iter().any(|a| a == "--files" || a == "--explorer");
         if files_mode {
             std::env::set_var("SLINT_BACKEND", "winit-software");
@@ -554,7 +558,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let island = Island::new()?;
     let rows: Rc<RefCell<Vec<(u32, f32, windows::Win32::Media::Audio::ISimpleAudioVolume)>>> =
         Default::default();
-    panel::setup(&island);
+    panel::setup(&island, &bar, &dock);
 
     let hide_weak = island.as_weak();
     island.on_toggle_hide(move || {

@@ -4,12 +4,14 @@ export { DesktopGrid, DesktopEntry, NewMenuItem, FilesWindow, FileRow, SideBarIt
 export struct App { icon: image, running: bool, active: bool }
 
 component Label inherits Text {
-    color: #f4f4f5;
+    in property <color> ink: #f4f4f5;
+    color: root.ink;
     font-weight: 600;
     vertical-alignment: center;
 }
 component Glyph inherits Text {
-    color: #f4f4f5;
+    in property <color> ink: #f4f4f5;
+    color: root.ink;
     font-family: "Segoe Fluent Icons";
     font-size: 15px;
     vertical-alignment: center;
@@ -17,11 +19,12 @@ component Glyph inherits Text {
 
 component Status inherits Rectangle {
     in property <string> icon;
+    in property <color> ink: #f4f4f5;
     callback clicked();
     callback scrolled(bool);
     width: 26px;
     Rectangle { y: 4px; height: 24px; border-radius: 6px; background: touch.has-hover ? #ffffff22 : transparent; }
-    Glyph { text: root.icon; horizontal-alignment: center; }
+    Glyph { text: root.icon; ink: root.ink; horizontal-alignment: center; }
     touch := TouchArea {
         clicked => { root.clicked(); }
         scroll-event(event) => {
@@ -32,6 +35,10 @@ component Status inherits Rectangle {
 }
 
 export component Bar inherits Window {
+    in property <color> back: #161616;
+    in property <color> accent: #b04fc4;
+    in property <color> fore: #f4f4f5;
+    in property <bool> pixel-art: false;
     in property <string> user;
     in property <string> app;
     in property <image> app-icon;
@@ -49,7 +56,7 @@ export component Bar inherits Window {
     title: "Top bar";
     no-frame: true;
     always-on-top: true;
-    background: #161616;
+    background: root.back;
     preferred-width: 1200px;
     preferred-height: 32px;
     default-font-family: "Segoe UI Variable Text";
@@ -62,16 +69,16 @@ export component Bar inherits Window {
         Rectangle {
             width: 26px + name.preferred-width;
             Rectangle {
-                x: 0px; y: 6px; width: 20px; height: 20px; border-radius: 10px; background: #b04fc4;
-                Glyph { text: "\u{e77b}"; font-size: 11px; horizontal-alignment: center; }
+                x: 0px; y: 6px; width: 20px; height: 20px; border-radius: root.pixel-art ? 2px : 10px; background: root.accent;
+                Glyph { text: "\u{e77b}"; font-size: 11px; ink: root.fore; horizontal-alignment: center; }
             }
-            name := Label { x: 26px; text: root.user; }
+            name := Label { x: 26px; text: root.user; ink: root.fore; }
         }
-        Label { text: "|"; }
-        Image { source: root.app-icon; width: 18px; height: 18px; y: 7px; image-fit: contain; image-rendering: smooth; }
-        Label { text: root.app; }
-        Label { text: "-"; }
-        Label { text: root.active; font-weight: 500; }
+        Label { text: "|"; ink: root.fore; }
+        Image { source: root.app-icon; width: 18px; height: 18px; y: 7px; image-fit: contain; image-rendering: root.pixel-art ? pixelated : smooth; }
+        Label { text: root.app; ink: root.fore; }
+        Label { text: "-"; ink: root.fore; }
+        Label { text: root.active; ink: root.fore; font-weight: 500; }
     }
 
     // Large click area for the start menu
@@ -87,19 +94,19 @@ export component Bar inherits Window {
         x: root.width - self.width - 8px;
         width: self.preferred-width;
         spacing: 16px;
-        Glyph { text: "\u{e83f}"; }
-        Label { text: root.battery; }
+        Glyph { text: "\u{e83f}"; ink: root.fore; }
+        Label { text: root.battery; ink: root.fore; }
         Rectangle {
             width: clock.preferred-width;
-            clock := Label { text: root.date; }
+            clock := Label { text: root.date; ink: root.fore; }
             TouchArea { clicked => { root.calendar(); } }
         }
-        Status { icon: "\u{ea8f}"; clicked => { root.status(3); } }
-        Status { icon: "\u{e9e9}"; clicked => { root.status(11); } }
+        Status { icon: "\u{ea8f}"; ink: root.fore; clicked => { root.status(3); } }
+        Status { icon: "\u{e9e9}"; ink: root.fore; clicked => { root.status(11); } }
         Rectangle {
             width: 24px;
             Rectangle { y: 4px; height: 24px; border-radius: 6px; background: close.has-hover ? #ffffff22 : transparent; }
-            Glyph { text: "\u{e711}"; font-size: 11px; horizontal-alignment: center; }
+            Glyph { text: "\u{e711}"; ink: root.fore; font-size: 11px; horizontal-alignment: center; }
             close := TouchArea { clicked => { root.quit(); } }
         }
     }
@@ -111,6 +118,7 @@ export component Dock inherits Window {
     in property <color> back: black;
     in property <color> accent: #b04fc4;
     in property <color> fore: white;
+    in property <bool> pixel-art: false;
     callback launch(int);
     callback quit-app(int);
     callback menu();
@@ -135,26 +143,30 @@ export component Dock inherits Window {
         animate y { duration: 240ms; easing: ease-out; }
         animate opacity { duration: 180ms; easing: ease-out; }
 
-        Rectangle { border-radius: 18px; background: root.back.with-alpha(0.88); border-width: 1px; border-color: root.fore.with-alpha(0.18); }
+        Rectangle { border-radius: root.pixel-art ? 2px : 18px; background: root.back.with-alpha(0.88); border-width: 1px; border-color: root.fore.with-alpha(0.18); }
         Rectangle { x: 67px; y: 14px; width: 1px; height: 36px; background: #00000026; }
 
         Rectangle {
             x: 9px; y: start.has-hover ? 6px : 9px; width: 46px; height: 46px;
-            border-radius: 13px; background: root.fore.with-alpha(0.12);
+            border-radius: root.pixel-art ? 2px : 13px; background: root.fore.with-alpha(0.12);
             drop-shadow-blur: 6px; drop-shadow-offset-y: 2px; drop-shadow-color: #00000040;
             Rectangle {
-                width: 28px; height: 28px; border-radius: 14px; border-width: 2px; border-color: #1d1d1f;
-                background: @linear-gradient(180deg, #ffffff 45%, #b04fc4 55%, #5b2c83 100%);
+                width: 28px; height: 28px; border-radius: root.pixel-art ? 2px : 14px; border-width: 2px; border-color: root.back;
+                background: root.accent;
+                Rectangle { x: 4px; y: 4px; width: 8px; height: 8px; border-radius: root.pixel-art ? 0px : 2px; background: root.fore; }
+                Rectangle { x: 16px; y: 4px; width: 8px; height: 8px; border-radius: root.pixel-art ? 0px : 2px; background: root.fore; }
+                Rectangle { x: 4px; y: 16px; width: 8px; height: 8px; border-radius: root.pixel-art ? 0px : 2px; background: root.fore; }
+                Rectangle { x: 16px; y: 16px; width: 8px; height: 8px; border-radius: root.pixel-art ? 0px : 2px; background: root.fore; }
             }
             start := TouchArea { clicked => { root.menu(); } }
         }
 
         for app[i] in root.apps: Rectangle {
             x: 74px + i * 52px; y: touch.has-hover ? 6px : 9px; width: 46px; height: 46px;
-            border-radius: 13px; background: root.fore.with-alpha(0.12);
+            border-radius: root.pixel-art ? 2px : 13px; background: root.fore.with-alpha(0.12);
             drop-shadow-blur: 6px; drop-shadow-offset-y: 2px; drop-shadow-color: #00000040;
             animate y { duration: 120ms; easing: ease-out; }
-            Image { source: app.icon; width: 34px; height: 34px; image-fit: contain; image-rendering: smooth; }
+            Image { source: app.icon; width: 34px; height: 34px; image-fit: contain; image-rendering: root.pixel-art ? pixelated : smooth; }
             touch := TouchArea {
                 clicked => { root.launch(i); }
                 pointer-event(event) => {
@@ -163,13 +175,13 @@ export component Dock inherits Window {
             }
         }
         Rectangle {
-            x: root.end; y: 9px; width: 46px; height: 46px; border-radius: 13px;
+            x: root.end; y: 9px; width: 46px; height: 46px; border-radius: root.pixel-art ? 2px : 13px;
             background: root.fore.with-alpha(plus.has-hover ? 0.25 : 0.1);
             Text { text: "+"; color: root.fore; font-size: 24px; horizontal-alignment: center; vertical-alignment: center; }
             plus := TouchArea { clicked => { root.add(); } }
         }
         Rectangle {
-            x: root.end + 52px; y: desk.has-hover ? 6px : 9px; width: 46px; height: 46px; border-radius: 13px;
+            x: root.end + 52px; y: desk.has-hover ? 6px : 9px; width: 46px; height: 46px; border-radius: root.pixel-art ? 2px : 13px;
             background: root.fore.with-alpha(desk.has-hover ? 0.25 : 0.1);
             animate y { duration: 120ms; easing: ease-out; }
             Text { text: "\u{e7f4}"; font-family: "Segoe Fluent Icons"; color: root.fore; font-size: 19px; horizontal-alignment: center; vertical-alignment: center; }
