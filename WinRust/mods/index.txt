@@ -1,0 +1,13 @@
+# The mod store's catalog: one line per mod file in this folder.
+# file.txt | Name | What it does (one short English line) | Author (GitHub name)
+resource-monitor.rhai | Resource monitor | Shows CPU and memory usage on the taskbar and flags heavy load | YoungerHy
+agent-status.rhai | Agent status | Shows what Claude Code is doing (thinking, a tool, idle) on the bar | Tejas-MD
+antigravity-status.rhai | Antigravity status | Shows what Antigravity is doing (thinking, a tool, idle) on the bar | Kaankrby
+clipboard-history.rhai | Clipboard history | Keeps recent clipboard items searchable from Alt+Space | Resolutefemi
+pomodoro.rhai | Pomodoro timer | Focus and break timer widget on the top bar with start/pause/reset commands | Resolutefemi
+window-snap.rhai | Window snapper | Global hotkeys to snap the active window left, right, or full screen | Resolutefemi
+media-widget.rhai | Media controller | Media playback hotkeys and quick commands for play/pause, next, previous, and mute | Resolutefemi
+snippets.rhai | Text snippets | Expands ;date, ;time, and ;sig into formatted text anywhere you type | Resolutefemi
+tianyungong.rhai | 西螺天云宮萬年曆 | R5.2.1 · Offline lunar calendar, reminders and clock previews with shortcuts and 13 UI languages | eric2100
+rusty-lyrics.txt | Rusty lyrics | Two lines of synced Spotify lyrics on the bar, more of them under the mouse; off until you run "Rusty lyrics: on" | Mindus1
+view-bar-spotify.txt | View Bar Spotify | now-playing widget for the WinRust taskbar, with controls, progress, volume and album art | jefimdev

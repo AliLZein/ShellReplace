@@ -1,0 +1,25 @@
+[package]
+name = "rusty-lyrics"
+version = "0.2.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+winrust-common = { path = "../../common", features = ["dwrite"] }
+# WinRT only: the song from Windows' media controls, its lyrics over https
+windows = { version = "0.62", features = ["Data_Json", "Foundation_Collections", "Media_Control", "Storage_Streams", "Web_Http", "Web_Http_Headers"] }
+windows-sys = { version = "0.61.2", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_System_Com",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Threading",
+    "Win32_UI_HiDpi",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[build-dependencies]
+embed-resource = "3"
+
+[lints]
+workspace = true

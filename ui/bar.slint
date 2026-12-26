@@ -1,5 +1,6 @@
 import { DesktopGrid, DesktopEntry, NewMenuItem } from "desktop_grid.slint";
-export { DesktopGrid, DesktopEntry, NewMenuItem }
+import { FilesWindow, FileRow, SideBarItem, MenuEntry } from "files.slint";
+export { DesktopGrid, DesktopEntry, NewMenuItem, FilesWindow, FileRow, SideBarItem, MenuEntry }
 export struct App { icon: image, running: bool, active: bool }
 
 component Label inherits Text {
@@ -194,6 +195,7 @@ export component Launcher inherits Window {
     callback search(string);
     callback open(int);
     callback pin(int);
+    callback check-updates();
     in-out property <bool> adding;
     in property <string> hint: "Search apps";
     callback step(int);
@@ -263,17 +265,17 @@ export component Launcher inherits Window {
         }
 
         // Restart and shut down need a second click
-        for label[i] in ["Lock", "Sleep", "Restart", "Shut down"]: Rectangle {
-            x: 16px + i * 164px;
+        for label[i] in ["Lock", "Sleep", "Restart", "Shut down", "Check for Updates"]: Rectangle {
+            x: 16px + i * 130px;
             y: parent.height - 48px;
-            width: 156px;
+            width: 124px;
             height: 34px;
             border-radius: 10px;
             background: root.armed == i ? #b04fc4 : press.has-hover ? #ffffff24 : #ffffff10;
             Text { text: root.armed == i ? "Click again" : label; color: #f4f4f5; horizontal-alignment: center; vertical-alignment: center; }
             press := TouchArea {
                 clicked => {
-                    if (i < 2 || root.armed == i) { root.power(i); } else { root.armed = i; }
+                    if (i < 4 || root.armed == i) { root.power(i); } else { root.armed = i; }
                 }
             }
         }

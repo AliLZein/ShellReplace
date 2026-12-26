@@ -3,6 +3,7 @@ mod apps;
 mod calendar;
 mod desktop;
 mod desktop_grid;
+mod files;
 mod launcher;
 mod media;
 mod mixer;
@@ -14,6 +15,7 @@ mod preview;
 mod screens;
 mod system;
 mod tray;
+mod update;
 mod win;
 use chrono::Local;
 use slint::{ComponentHandle, ModelRc, PhysicalPosition, PhysicalSize, Timer, TimerMode, VecModel};
@@ -269,6 +271,21 @@ fn acquire_single_instance() -> Option<windows_sys::Win32::Foundation::HANDLE> {
 }
 
 fn main() -> Result<(), slint::PlatformError> {
+    // Built-in Files windows run in their own process (`topbar.exe --files [path]`
+    // or `--explorer`), before the shell's single-instance lock.
+    {
+        let args: Vec<String> = std::env::args().skip(1).collect();
+        let files_mode = args.iter().any(|a| a == "--files" || a == "--explorer");
+        if files_mode {
+            std::env::set_var("SLINT_BACKEND", "winit-software");
+            let initial = args
+                .windows(2)
+                .find(|w| w[0] == "--files")
+                .map(|w| w[1].clone())
+                .filter(|a| !a.starts_with("--"));
+            return files::run(initial);
+        }
+    }
     // Prevent multiple topbar instances from fighting over windows, hooks, and z-order.
     let Some(_instance_lock) = acquire_single_instance() else {
         return Ok(());
@@ -421,22 +438,17 @@ fn main() -> Result<(), slint::PlatformError> {
         if let Some((path, window)) = clicked.borrow().get(i as usize) {
             match window {
                 Some(_) => {
-                    // If the app has multiple windows, cycle through them like Windows taskbar.
-                    let matches: Vec<apps::Window> = apps::all_windows()
-                        .into_iter()
-                        .filter(|(p, _, _)| p.eq_ignore_ascii_case(path))
-                        .map(|(_, _, h)| h)
-                        .collect();
-                    if matches.len() > 1 {
-                        let front = apps::active_path().unwrap_or_default();
-                        let next_idx = if front.eq_ignore_ascii_case(path) { 1 } else { 0 };
-                        apps::focus(matches[next_idx % matches.len()]);
-                    } else if let Some(&h) = matches.first() {
-                        apps::focus(h);
-                    }
+                    apps::cycle_window(path);
                 }
                 None => {
-                    let _ = std::process::Command::new(path).spawn();
+                    let is_self = std::env::current_exe()
+                        .map(|p| p.to_string_lossy().eq_ignore_ascii_case(path))
+                        .unwrap_or(false);
+                    if is_self {
+                        crate::files::launch(crate::files::THIS_PC);
+                    } else {
+                        let _ = std::process::Command::new(path).spawn();
+                    }
                 }
             }
         }
@@ -846,7 +858,7 @@ fn main() -> Result<(), slint::PlatformError> {
                             }
                             7 => win::open("taskmgr.exe"),
                             8 => win::open("ms-settings:"),
-                            9 => win::open("explorer.exe"),
+                            9 => crate::files::launch(crate::files::THIS_PC),
                             10 => run_fn2(),
                             11 => {
                                 let _ = std::process::Command::new("rundll32.exe")
@@ -928,7 +940,7 @@ fn main() -> Result<(), slint::PlatformError> {
                     system::ShortcutAction::ShowDesktop => apps::show_desktop(),
                     system::ShortcutAction::MinimizeAll => apps::minimize_all(),
                     system::ShortcutAction::OpenExplorer => {
-                        win::open("explorer.exe");
+                        crate::files::launch(crate::files::THIS_PC);
                     }
                     system::ShortcutAction::OpenSettings => win::open("ms-settings:"),
                     system::ShortcutAction::OpenRun => run_fn(),

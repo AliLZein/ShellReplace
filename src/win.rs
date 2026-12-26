@@ -526,6 +526,11 @@ pub fn open_checked(path: &str) -> bool {
             return true;
         }
     }
+    // Folders, drives, This PC and the Recycle Bin open in the built-in Files window
+    // so browsing never falls back to explorer.exe.
+    if crate::files::open_if_folder(path) {
+        return true;
+    }
     let verb: [u16; 5] = [111, 112, 101, 110, 0]; // "open"
     let wide = wide_vec(path);
     let res = unsafe {
@@ -985,8 +990,131 @@ pub fn recycle_bin_info() -> (i64, i64) {
     }
 }
 
-/// Empties the Windows Recycle Bin.
-pub fn empty_recycle_bin() {
+/// One item inside the Recycle Bin, identified by its shell parsing name.
+pub struct RecycleItem {
+    pub name: String,
+    pub parsing: String,
+    pub fs_path: Option<String>,
+}
+
+/// Enumerates every item currently in the Recycle Bin via shell COM.
+pub fn recycle_bin_items() -> Vec<RecycleItem> {
+    use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
+    const SIGDN_NORMALDISPLAY: u32 = 0;
+    const SIGDN_PARENTRELATIVEPARSING: u32 = 0x8001_8001;
+    const SIGDN_DESKTOPABSOLUTEPARSING: u32 = 0x8002_8000;
+    const SIGDN_FILESYSPATH: u32 = 0x8005_8000;
+
+    let mut out = Vec::new();
+    let folder_name = wide_vec("shell:RecycleBinFolder");
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let mut folder: *mut core::ffi::c_void = null_mut();
+        let hr = SHCreateItemFromParsingName(
+            folder_name.as_ptr(),
+            null_mut(),
+            &IID_ISHELL_ITEM,
+            &mut folder,
+        );
+        if hr < 0 || folder.is_null() {
+            return out;
+        }
+        let folder_vtbl = &*(*(folder as *const *const ShellItemVtbl));
+        let mut enumerator: *mut core::ffi::c_void = null_mut();
+        let bind_hr = (folder_vtbl.bind_to_handler)(
+            folder,
+            null_mut(),
+            &BHID_ENUM_ITEMS,
+            &IID_IENUM_SHELL_ITEMS,
+            &mut enumerator,
+        );
+        (folder_vtbl.release)(folder);
+        if bind_hr < 0 || enumerator.is_null() {
+            return out;
+        }
+
+        let enum_vtbl = &*(*(enumerator as *const *const EnumShellItemsVtbl));
+        loop {
+            let mut item: *mut core::ffi::c_void = null_mut();
+            let mut fetched = 0u32;
+            let next_hr = (enum_vtbl.next)(enumerator, 1, &mut item, &mut fetched);
+            if next_hr != 0 || fetched == 0 || item.is_null() {
+                break;
+            }
+            let si_vtbl = &*(*(item as *const *const ShellItemVtbl));
+            let get = |flags: u32| -> String {
+                let mut ptr: *mut u16 = null_mut();
+                if (si_vtbl.get_display_name)(item, flags, &mut ptr) >= 0 {
+                    com_string_to_rust(ptr).trim().to_string()
+                } else {
+                    String::new()
+                }
+            };
+            let name = get(SIGDN_NORMALDISPLAY);
+            let mut parsing = get(SIGDN_DESKTOPABSOLUTEPARSING);
+            if parsing.is_empty() {
+                parsing = get(SIGDN_PARENTRELATIVEPARSING);
+            }
+            let fs_path = get(SIGDN_FILESYSPATH);
+            if !name.is_empty() && !parsing.is_empty() {
+                out.push(RecycleItem {
+                    name,
+                    parsing,
+                    fs_path: (!fs_path.is_empty()).then_some(fs_path),
+                });
+            }
+            (si_vtbl.release)(item);
+        }
+        (enum_vtbl.release)(enumerator);
+    }
+    out
+}
+
+/// Permanently removes items from the Recycle Bin using IFileOperation.
+pub fn recycle_bin_delete(parsing_paths: &[String]) -> bool {
+    use windows::core::HSTRING;
+    use windows::Win32::System::Com::{
+        CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_APARTMENTTHREADED,
+    };
+    use windows::Win32::UI::Shell::{
+        FileOperation, IFileOperation, IShellItem, SHCreateItemFromParsingName, FOF_NO_UI,
+    };
+    if parsing_paths.is_empty() {
+        return false;
+    }
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let Ok(op): Result<IFileOperation, _> =
+            CoCreateInstance(&FileOperation, None, CLSCTX_ALL)
+        else {
+            return false;
+        };
+        if op.SetOperationFlags(FOF_NO_UI).is_err() {
+            return false;
+        }
+        let mut queued = 0usize;
+        for path in parsing_paths {
+            let Ok(item): Result<IShellItem, _> =
+                SHCreateItemFromParsingName(&HSTRING::from(path.as_str()), None)
+            else {
+                continue;
+            };
+            if op.DeleteItem(&item, None).is_ok() {
+                queued += 1;
+            }
+        }
+        if queued == 0 || op.PerformOperations().is_err() {
+            return false;
+        }
+        match op.GetAnyOperationsAborted() {
+            Ok(aborted) => !aborted.as_bool(),
+            Err(_) => false,
+        }
+    }
+}
+
+/// Empties the Windows Recycle Bin; returns false if cancelled or failed.
+pub fn empty_recycle_bin() -> bool {
     #[link(name = "shell32")]
     extern "system" {
         fn SHEmptyRecycleBinW(
@@ -995,9 +1123,7 @@ pub fn empty_recycle_bin() {
             dw_flags: u32,
         ) -> i32;
     }
-    unsafe {
-        SHEmptyRecycleBinW(null_mut(), std::ptr::null(), 0);
-    }
+    unsafe { SHEmptyRecycleBinW(null_mut(), std::ptr::null(), 0) >= 0 }
 }
 
 /// Sends files/folders to the Recycle Bin (or permanently deletes if `permanent` is true).
@@ -1215,6 +1341,22 @@ pub fn clipboard_has_files() -> bool {
         fn IsClipboardFormatAvailable(fmt: u32) -> i32;
     }
     unsafe { IsClipboardFormatAvailable(15) != 0 }
+}
+
+/// Empties the Windows clipboard (used after a Cut + Paste move completes).
+pub fn clipboard_clear() {
+    #[link(name = "user32")]
+    extern "system" {
+        fn OpenClipboard(hwnd: windows_sys::Win32::Foundation::HWND) -> i32;
+        fn CloseClipboard() -> i32;
+        fn EmptyClipboard() -> i32;
+    }
+    unsafe {
+        if OpenClipboard(null_mut()) != 0 {
+            EmptyClipboard();
+            CloseClipboard();
+        }
+    }
 }
 
 /// Copies plain text to the Windows clipboard (used for "Copy as path").

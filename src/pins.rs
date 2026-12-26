@@ -23,9 +23,11 @@ pub fn list() -> Vec<String> {
                 .lines()
                 .map(|l| {
                     let path = l.trim().replace("%USERNAME%", &user).replace("%APPDIR%", &app_dir());
-                    // Without the WinRust tools built, fall back to the normal Explorer
-                    if path.ends_with("rust-explorer.exe") && !Path::new(&path).exists() {
-                        r"C:\Windows\explorer.exe".to_string()
+                    // Without the WinRust tools built, use the built-in Files window.
+                    if path.to_lowercase().ends_with("rust-explorer.exe") && !Path::new(&path).exists() {
+                        std::env::current_exe()
+                            .map(|p| p.to_string_lossy().into_owned())
+                            .unwrap_or_else(|_| r"C:\Windows\explorer.exe".to_string())
                     } else {
                         path
                     }

@@ -1,0 +1,8 @@
+# name: Rusty lyrics
+# author: Mindus1
+# github: https://github.com/Mindus1
+# description: two lines of synced Spotify lyrics on the bar, more of them under the mouse; off until you run "Rusty lyrics: on"
+startup Rusty lyrics = "%ProgramFiles%\topbar\rusty-lyrics.exe"
+command Rusty lyrics: on = "%ProgramFiles%\topbar\rusty-lyrics.exe" --show on
+command Rusty lyrics: off = "%ProgramFiles%\topbar\rusty-lyrics.exe" --show off
+command Rusty lyrics: settings = "%ProgramFiles%\topbar\rusty-lyrics.exe" --settings

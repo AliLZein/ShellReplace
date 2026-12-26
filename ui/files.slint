@@ -1,0 +1,526 @@
+// Built-in file manager window ("Files") — replaces Explorer for browsing folders,
+// drives, This PC, and the Recycle Bin even when explorer.exe is not running.
+
+import { ListView } from "std-widgets.slint";
+
+export struct FileRow {
+    name: string,
+    path: string,
+    icon: image,
+    is-dir: bool,
+    size: string,
+    modified: string,
+    kind: string,
+    selected: bool,
+}
+
+export struct SideBarItem {
+    label: string,
+    icon: string,
+    target: string,
+    active: bool,
+}
+
+export struct MenuEntry {
+    id: int,
+    label: string,
+    shortcut: string,
+    disabled: bool,
+    checked: bool,
+    separator: bool,
+}
+
+component ToolButton inherits Rectangle {
+    in property <string> icon;
+    in property <bool> enabled: true;
+    callback clicked();
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    background: ta.has-hover && root.enabled ? #ffffff1c : transparent;
+    opacity: root.enabled ? 1.0 : 0.35;
+    Text {
+        text: root.icon;
+        font-family: "Segoe Fluent Icons";
+        font-size: 15px;
+        color: #f1f1f3;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    ta := TouchArea {
+        clicked => { if (root.enabled) { root.clicked(); } }
+    }
+}
+
+export component FilesWindow inherits Window {
+    in property <string> window-title: "Files";
+    title: root.window-title;
+    background: #17191d;
+    preferred-width: 1060px;
+    preferred-height: 680px;
+    default-font-family: "Segoe UI Variable Text";
+    default-font-size: 13px;
+
+    in-out property <[FileRow]> rows;
+    in-out property <[SideBarItem]> sidebar;
+    in property <string> address: "";
+    in-out property <string> address-edit: "";
+    in-out property <string> search-text: "";
+    in property <string> status: "";
+    in property <int> sort-column: 0;
+    in property <bool> sort-desc: false;
+    in property <bool> can-back: false;
+    in property <bool> can-forward: false;
+    in property <bool> can-up: false;
+    in property <bool> can-paste: false;
+    in property <bool> show-hidden: false;
+    in property <bool> is-recycle: false;
+    in property <bool> busy: false;
+    in property <string> empty-message: "This folder is empty";
+
+    in-out property <bool> menu-open: false;
+    in-out property <[MenuEntry]> menu-items;
+    in-out property <length> menu-height: 0px;
+    in-out property <length> menu-x: 0px;
+    in-out property <length> menu-y: 0px;
+
+    in-out property <bool> rename-active: false;
+    in-out property <string> rename-title: "Rename";
+    in-out property <string> rename-text: "";
+
+    callback go(string);
+    callback back();
+    callback forward();
+    callback up();
+    callback refresh();
+    callback select(int, bool, bool); // idx, ctrl, shift
+    callback open(int, bool); // idx, open in new window
+    callback sort-by(int);
+    callback move-selection(int, bool); // delta, extend
+    callback key-action(int); // 0 Enter, 1 Delete, 2 PermDelete, 3 Rename, 4 Copy, 5 Cut, 6 Props, 7 SelectAll, 8 CopyPath, 9 Paste
+    callback request-menu(int, length, length); // idx (-1 = background), x, y
+    callback context-action(int);
+    callback search-change(string);
+    callback address-commit(string);
+    callback toggle-hidden();
+    callback new-folder();
+    callback commit-rename(string);
+    callback cancel-rename();
+    callback close-menu();
+
+    public function focus-main() { scope.focus(); }
+    public function focus-address() {
+        address-input.focus();
+        address-input.select-all();
+    }
+    public function focus-search() {
+        search-input.focus();
+        search-input.select-all();
+    }
+    public function scroll-to-row(idx: int) {
+        list.ensure-row-visible(idx, ScrollBehavior.instant);
+    }
+
+    scope := FocusScope {
+        key-pressed(ev) => {
+            if (root.rename-active) {
+                if (ev.text == Key.Escape) { root.cancel-rename(); return accept; }
+                return reject;
+            }
+            if (root.menu-open) {
+                if (ev.text == Key.Escape) { root.close-menu(); return accept; }
+                root.close-menu();
+            }
+            if (ev.text == Key.F5) { root.refresh(); return accept; }
+            if (ev.text == Key.F2) { root.key-action(3); return accept; }
+            if (ev.text == Key.Delete) { root.key-action(ev.modifiers.shift ? 2 : 1); return accept; }
+            if (ev.text == Key.Return) { root.key-action(ev.modifiers.alt ? 6 : 0); return accept; }
+            if (ev.text == Key.Backspace) { root.up(); return accept; }
+            if (ev.text == Key.UpArrow) {
+                if (ev.modifiers.alt) { root.up(); } else { root.move-selection(-1, ev.modifiers.shift); }
+                return accept;
+            }
+            if (ev.text == Key.DownArrow) { root.move-selection(1, ev.modifiers.shift); return accept; }
+            if (ev.text == Key.LeftArrow) {
+                if (ev.modifiers.alt) { root.back(); }
+                return accept;
+            }
+            if (ev.text == Key.RightArrow) {
+                if (ev.modifiers.alt) { root.forward(); }
+                return accept;
+            }
+            if (ev.text == Key.Home) { root.move-selection(-100000, ev.modifiers.shift); return accept; }
+            if (ev.text == Key.End) { root.move-selection(100000, ev.modifiers.shift); return accept; }
+            if (ev.text == Key.PageUp) { root.move-selection(-15, ev.modifiers.shift); return accept; }
+            if (ev.text == Key.PageDown) { root.move-selection(15, ev.modifiers.shift); return accept; }
+            if (ev.modifiers.control) {
+                if (ev.text == "a" || ev.text == "A") { root.key-action(7); return accept; }
+                if (ev.text == "c" || ev.text == "C") {
+                    if (ev.modifiers.shift) { root.key-action(8); } else { root.key-action(4); }
+                    return accept;
+                }
+                if (ev.text == "x" || ev.text == "X") { root.key-action(5); return accept; }
+                if (ev.text == "v" || ev.text == "V") { root.key-action(9); return accept; }
+                if (ev.text == "l" || ev.text == "L") { root.focus-address(); return accept; }
+                if (ev.text == "f" || ev.text == "F") { root.focus-search(); return accept; }
+                if (ev.modifiers.shift && (ev.text == "n" || ev.text == "N")) { root.new-folder(); return accept; }
+            }
+            reject
+        }
+
+        Rectangle {
+            width: 100%;
+            height: 100%;
+            background: #17191d;
+
+            // ---------------- Toolbar ----------------
+            Rectangle {
+                x: 0px; y: 0px; width: parent.width; height: 48px; background: #1f2126;
+                Rectangle { x: 0px; y: 47px; width: parent.width; height: 1px; background: #ffffff12; }
+
+                ToolButton { x: 8px; y: 8px; icon: "\u{e72b}"; enabled: root.can-back; clicked => { root.back(); } }
+                ToolButton { x: 42px; y: 8px; icon: "\u{e72a}"; enabled: root.can-forward; clicked => { root.forward(); } }
+                ToolButton { x: 76px; y: 8px; icon: "\u{e74a}"; enabled: root.can-up; clicked => { root.up(); } }
+                ToolButton { x: 110px; y: 8px; icon: "\u{e72c}"; clicked => { root.refresh(); } }
+
+                // Address bar
+                Rectangle {
+                    x: 150px; y: 8px; width: parent.width - 406px; height: 32px; border-radius: 8px;
+                    background: #ffffff0f; border-width: 1px;
+                    border-color: address-input.has-focus ? #b04fc4 : #ffffff1a;
+                    address-input := TextInput {
+                        x: 9px; width: parent.width - 18px; height: parent.height;
+                        text <=> root.address-edit;
+                        color: #f1f1f3; font-size: 12.5px; vertical-alignment: center; single-line: true;
+                        accepted => { root.address-commit(self.text); scope.focus(); }
+                        key-pressed(ev) => {
+                            if (ev.text == Key.Escape) {
+                                root.address-edit = root.address;
+                                scope.focus();
+                                return accept;
+                            }
+                            reject
+                        }
+                    }
+                }
+
+                // Filter / search box
+                Rectangle {
+                    x: parent.width - 250px; y: 8px; width: 166px; height: 32px; border-radius: 8px;
+                    background: #ffffff0f; border-width: 1px;
+                    border-color: search-input.has-focus ? #b04fc4 : #ffffff1a;
+                    if root.search-text == "": Text {
+                        x: 9px; height: parent.height; text: "Search"; color: #8b8d96; font-size: 12px; vertical-alignment: center;
+                    }
+                    search-input := TextInput {
+                        x: 9px; width: parent.width - 18px; height: parent.height;
+                        text <=> root.search-text;
+                        color: #f1f1f3; font-size: 12.5px; vertical-alignment: center; single-line: true;
+                        edited => { root.search-change(self.text); }
+                        accepted => { scope.focus(); }
+                        key-pressed(ev) => {
+                            if (ev.text == Key.Escape) {
+                                root.search-text = "";
+                                root.search-change("");
+                                scope.focus();
+                                return accept;
+                            }
+                            reject
+                        }
+                    }
+                }
+
+                ToolButton {
+                    x: parent.width - 76px; y: 8px; icon: "\u{e8f4}";
+                    clicked => { root.new-folder(); }
+                }
+                ToolButton {
+                    x: parent.width - 40px; y: 8px; icon: "\u{e712}";
+                    clicked => { root.request-menu(-1, root.width - 236px, 44px); }
+                }
+            }
+
+            // ---------------- Sidebar ----------------
+            Rectangle {
+                x: 0px; y: 48px; width: 196px; height: parent.height - 76px; background: #1b1d22;
+                Rectangle { x: parent.width - 1px; y: 0px; width: 1px; height: parent.height; background: #ffffff12; }
+                for item[i] in root.sidebar: Rectangle {
+                    x: 6px; y: 8px + i * 34px; width: parent.width - 12px; height: 32px; border-radius: 8px;
+                    background: item.active ? #b04fc442 : sbit.has-hover ? #ffffff10 : transparent;
+                    Rectangle {
+                        x: 0px; y: 7px; width: 3px; height: 18px; border-radius: 1.5px;
+                        background: item.active ? #b04fc4 : transparent;
+                    }
+                    Text {
+                        x: 12px; width: 20px; height: 32px; text: item.icon;
+                        font-family: "Segoe Fluent Icons"; font-size: 14px;
+                        color: item.active ? #e9b8f5 : #c8c9d0;
+                        horizontal-alignment: center; vertical-alignment: center;
+                    }
+                    Text {
+                        x: 40px; width: parent.width - 48px; height: 32px; text: item.label;
+                        color: #f1f1f3; font-size: 12.5px; vertical-alignment: center; overflow: elide;
+                    }
+                    sbit := TouchArea { clicked => { root.go(item.target); } }
+                }
+            }
+
+            // ---------------- Main panel ----------------
+            Rectangle {
+                x: 197px; y: 48px; width: parent.width - 197px; height: parent.height - 76px; background: #17191d;
+                clip: true;
+
+                // Column header
+                Rectangle {
+                    x: 0px; y: 0px; width: parent.width; height: 33px; background: #1b1d22;
+                    Rectangle { x: 0px; y: 32px; width: parent.width; height: 1px; background: #ffffff12; }
+
+                    Rectangle {
+                        x: 0px; y: 0px; width: max(80px, parent.width - 436px); height: 32px;
+                        background: hn.has-hover ? #ffffff0e : transparent;
+                        Text {
+                            x: 36px; height: 32px; vertical-alignment: center;
+                            text: "Name" + (root.sort-column == 0 ? (root.sort-desc ? "  \u{2193}" : "  \u{2191}") : "");
+                            color: #d9dae0; font-size: 11.5px; font-weight: 600;
+                        }
+                        hn := TouchArea {
+                            clicked => { root.sort-by(0); }
+                            pointer-event(ev) => {
+                                if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.right) {
+                                    root.request-menu(-1, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                                }
+                            }
+                        }
+                    }
+                    Rectangle {
+                        x: max(80px, parent.width - 436px); y: 0px; width: 156px; height: 32px;
+                        background: hd.has-hover ? #ffffff0e : transparent;
+                        Text {
+                            x: 10px; height: 32px; vertical-alignment: center;
+                            text: "Date modified" + (root.sort-column == 1 ? (root.sort-desc ? "  \u{2193}" : "  \u{2191}") : "");
+                            color: #d9dae0; font-size: 11.5px; font-weight: 600;
+                        }
+                        hd := TouchArea {
+                            clicked => { root.sort-by(1); }
+                            pointer-event(ev) => {
+                                if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.right) {
+                                    root.request-menu(-1, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                                }
+                            }
+                        }
+                    }
+                    Rectangle {
+                        x: parent.width - 280px; y: 0px; width: 136px; height: 32px;
+                        background: ht.has-hover ? #ffffff0e : transparent;
+                        Text {
+                            x: 10px; height: 32px; vertical-alignment: center;
+                            text: "Type" + (root.sort-column == 2 ? (root.sort-desc ? "  \u{2193}" : "  \u{2191}") : "");
+                            color: #d9dae0; font-size: 11.5px; font-weight: 600;
+                        }
+                        ht := TouchArea {
+                            clicked => { root.sort-by(2); }
+                            pointer-event(ev) => {
+                                if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.right) {
+                                    root.request-menu(-1, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                                }
+                            }
+                        }
+                    }
+                    Rectangle {
+                        x: parent.width - 144px; y: 0px; width: 130px; height: 32px;
+                        background: hs.has-hover ? #ffffff0e : transparent;
+                        Text {
+                            x: 0px; width: parent.width - 10px; height: 32px; vertical-alignment: center; horizontal-alignment: right;
+                            text: "Size" + (root.sort-column == 3 ? (root.sort-desc ? "  \u{2193}" : "  \u{2191}") : "");
+                            color: #d9dae0; font-size: 11.5px; font-weight: 600;
+                        }
+                        hs := TouchArea {
+                            clicked => { root.sort-by(3); }
+                            pointer-event(ev) => {
+                                if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.right) {
+                                    root.request-menu(-1, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // File list (virtualized)
+                list := ListView {
+                    x: 0px; y: 33px; width: parent.width; height: parent.height - 33px;
+                    for row[idx] in root.rows: Rectangle {
+                        height: 28px;
+                        width: parent.width;
+                        background: row.selected ? #b04fc44d : rta.has-hover ? #ffffff0f : transparent;
+
+                        Image {
+                            x: 10px; y: 5px; width: 18px; height: 18px;
+                            source: row.icon; image-fit: contain;
+                        }
+                        Text {
+                            x: 36px; y: 0px; width: max(20px, parent.width - 472px); height: 28px;
+                            text: row.name; color: #f1f1f3; font-size: 12.5px;
+                            vertical-alignment: center; overflow: elide;
+                        }
+                        Text {
+                            x: max(36px, parent.width - 426px); y: 0px; width: 146px; height: 28px;
+                            text: row.modified; color: #9fa1aa; font-size: 12px;
+                            vertical-alignment: center; overflow: elide;
+                        }
+                        Text {
+                            x: parent.width - 280px; y: 0px; width: 136px; height: 28px;
+                            text: row.kind; color: #9fa1aa; font-size: 12px;
+                            vertical-alignment: center; overflow: elide;
+                        }
+                        Text {
+                            x: parent.width - 144px; y: 0px; width: 130px; height: 28px;
+                            text: row.size; color: #9fa1aa; font-size: 12px;
+                            vertical-alignment: center; horizontal-alignment: right; overflow: elide;
+                        }
+
+                        rta := TouchArea {
+                            pointer-event(ev) => {
+                                if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) {
+                                    scope.focus();
+                                    root.select(idx, ev.modifiers.control, ev.modifiers.shift);
+                                } else if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.right) {
+                                    scope.focus();
+                                    if (!row.selected) { root.select(idx, false, false); }
+                                    root.request-menu(idx, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                                }
+                            }
+                            double-clicked => { root.open(idx, false); }
+                        }
+                    }
+                }
+
+                if root.rows.length == 0 && !root.busy: Text {
+                    x: 0px; y: 64px; width: parent.width; height: 24px;
+                    text: root.empty-message; color: #8b8d96; font-size: 13px; horizontal-alignment: center;
+                }
+            }
+
+            // ---------------- Status bar ----------------
+            Rectangle {
+                x: 0px; y: parent.height - 28px; width: parent.width; height: 28px; background: #1b1d22;
+                Rectangle { x: 0px; y: 0px; width: parent.width; height: 1px; background: #ffffff12; }
+                Text {
+                    x: 14px; height: 28px; width: parent.width - 300px;
+                    text: root.status; color: #b9bbc4; font-size: 11.5px; vertical-alignment: center; overflow: elide;
+                }
+                Text {
+                    x: parent.width - 250px; width: 236px; height: 28px;
+                    text: root.show-hidden ? "Hidden items: On" : "Hidden items: Off";
+                    color: root.show-hidden ? #e9b8f5 : #b9bbc4; font-size: 11.5px;
+                    horizontal-alignment: right; vertical-alignment: center;
+                }
+                hid-ta := TouchArea {
+                    x: parent.width - 250px; y: 0px; width: 250px; height: 28px;
+                    clicked => { root.toggle-hidden(); }
+                }
+            }
+
+            // ---------------- Rename dialog ----------------
+            if root.rename-active: Rectangle {
+                x: 0px; y: 0px; width: parent.width; height: parent.height; background: #00000066;
+                Rectangle {
+                    x: (parent.width - 380px) / 2; y: (parent.height - 148px) / 2; width: 380px; height: 148px;
+                    border-radius: 14px; background: #1f2126; border-width: 1px; border-color: #ffffff26;
+                    drop-shadow-blur: 24px; drop-shadow-offset-y: 8px; drop-shadow-color: #00000088;
+                    Text {
+                        x: 20px; y: 14px; height: 24px; text: root.rename-title;
+                        color: #f1f1f3; font-size: 14px; font-weight: 600; vertical-alignment: center;
+                    }
+                    Rectangle {
+                        x: 20px; y: 46px; width: parent.width - 40px; height: 34px; border-radius: 8px;
+                        background: #ffffff10; border-width: 1px;
+                        border-color: rename-input.has-focus ? #b04fc4 : #ffffff22;
+                        rename-input := TextInput {
+                            x: 10px; width: parent.width - 20px; height: parent.height;
+                            text <=> root.rename-text;
+                            color: #f1f1f3; font-size: 13px; vertical-alignment: center; single-line: true;
+                            init => { self.focus(); self.select-all(); }
+                            accepted => { root.commit-rename(self.text); }
+                            key-pressed(ev) => {
+                                if (ev.text == Key.Escape) { root.cancel-rename(); return accept; }
+                                reject
+                            }
+                        }
+                    }
+                    Rectangle {
+                        x: parent.width - 190px; y: 100px; width: 80px; height: 32px; border-radius: 8px;
+                        background: ok-ta.has-hover ? #c56ad6 : #b04fc4;
+                        Text { text: "OK"; color: white; font-size: 12.5px; horizontal-alignment: center; vertical-alignment: center; }
+                        ok-ta := TouchArea { clicked => { root.commit-rename(root.rename-text); } }
+                    }
+                    Rectangle {
+                        x: parent.width - 100px; y: 100px; width: 80px; height: 32px; border-radius: 8px;
+                        background: cancel-ta.has-hover ? #ffffff24 : #ffffff12;
+                        Text { text: "Cancel"; color: #f1f1f3; font-size: 12.5px; horizontal-alignment: center; vertical-alignment: center; }
+                        cancel-ta := TouchArea { clicked => { root.cancel-rename(); } }
+                    }
+                }
+            }
+
+            // ---------------- Context menu ----------------
+            if root.menu-open: Rectangle {
+                x: 0px; y: 0px; width: parent.width; height: parent.height;
+                menu-catch := TouchArea {
+                    x: 0px; y: 0px; width: 100%; height: 100%;
+                    clicked => { root.close-menu(); }
+                    pointer-event(ev) => {
+                        if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.right) { root.close-menu(); }
+                    }
+                }
+                Rectangle {
+                    x: min(max(root.menu-x, 4px), max(4px, root.width - 236px));
+                    y: min(max(root.menu-y, 4px), max(4px, root.height - root.menu-height - 6px));
+                    width: 232px; height: root.menu-height;
+                    border-radius: 10px; background: #212329f5; border-width: 1px; border-color: #ffffff22;
+                    drop-shadow-blur: 18px; drop-shadow-offset-y: 6px; drop-shadow-color: #00000077;
+                    // Swallow clicks so they don't reach the dismiss layer.
+                    TouchArea { x: 0px; y: 0px; width: 100%; height: 100%; }
+                    VerticalLayout {
+                        padding: 6px;
+                        spacing: 2px;
+                        for entry in root.menu-items: Rectangle {
+                            height: entry.separator ? 9px : 30px;
+                            background: transparent;
+                            if entry.separator: Rectangle {
+                                x: 8px; y: 4px; width: parent.width - 16px; height: 1px; background: #ffffff1f;
+                            }
+                            if !entry.separator: Rectangle {
+                                x: 0px; y: 0px; width: 100%; height: 100%; border-radius: 6px;
+                                background: !entry.disabled && mt.has-hover ? #ffffff1c : transparent;
+                                Text {
+                                    x: 10px; width: 16px; height: parent.height;
+                                    text: entry.checked ? "\u{2713}" : "";
+                                    color: #f1f1f3; font-size: 12px; vertical-alignment: center;
+                                }
+                                Text {
+                                    x: 28px; width: parent.width - 76px; height: parent.height;
+                                    text: entry.label; color: entry.disabled ? #ffffff55 : #f1f1f3;
+                                    font-size: 12.5px; vertical-alignment: center; overflow: elide;
+                                }
+                                Text {
+                                    x: parent.width - 66px; width: 56px; height: parent.height;
+                                    text: entry.shortcut; color: #8b8d96; font-size: 11.5px;
+                                    horizontal-alignment: right; vertical-alignment: center;
+                                }
+                                mt := TouchArea {
+                                    x: 0px; y: 0px; width: 100%; height: 100%;
+                                    clicked => {
+                                        if (!entry.disabled) {
+                                            root.close-menu();
+                                            root.context-action(entry.id);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,5 @@
+target/
+settings.ini
+errors.log
+dist/
+/app/

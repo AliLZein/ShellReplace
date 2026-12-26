@@ -1,5 +1,5 @@
 use crate::{desktop, pins, win, DesktopEntry, DesktopGrid, NewMenuItem};
-use slint::{ComponentHandle, Image, ModelRc, PhysicalPosition, PhysicalSize, VecModel};
+use slint::{ComponentHandle, Image, Model, ModelRc, PhysicalPosition, PhysicalSize, VecModel};
 use std::{
     cell::RefCell,
     collections::{HashMap, HashSet},
@@ -72,6 +72,7 @@ struct EntryMeta {
 #[derive(Clone)]
 pub struct DesktopState {
     entries: Vec<EntryMeta>,
+    entry_model: Rc<VecModel<DesktopEntry>>,
     selected: HashSet<String>,
     last_selected_idx: Option<usize>,
     show_icons: bool,
@@ -86,6 +87,7 @@ impl DesktopState {
     fn load() -> Self {
         let mut s = Self {
             entries: Vec::new(),
+            entry_model: Rc::new(VecModel::from(Vec::new())),
             selected: HashSet::new(),
             last_selected_idx: None,
             show_icons: true,
@@ -186,10 +188,9 @@ impl DesktopState {
         }
     }
 
-    fn to_models(&self, rows: i32) -> ModelRc<DesktopEntry> {
+    fn to_models(&self, rows: i32) -> Vec<DesktopEntry> {
         let rows = rows.max(1);
-        let models: Vec<DesktopEntry> = self
-            .entries
+        self.entries
             .iter()
             .enumerate()
             .map(|(i, e)| {
@@ -212,8 +213,14 @@ impl DesktopState {
                     row,
                 }
             })
-            .collect();
-        ModelRc::from(Rc::new(VecModel::from(models)))
+            .collect()
+    }
+
+    fn update_selection(&self, grid: &DesktopGrid) {
+        let rows = self.to_models(grid.get_rows());
+        for (index, entry) in rows.into_iter().enumerate() {
+            self.entry_model.set_row_data(index, entry);
+        }
     }
 
     fn push_to_grid(&mut self, grid: &DesktopGrid) {
@@ -227,7 +234,8 @@ impl DesktopState {
         grid.set_sort_mode(self.sort_mode);
         grid.set_sort_desc(self.sort_desc);
         grid.set_can_paste(win::clipboard_has_files());
-        grid.set_entries(self.to_models(rows));
+        self.entry_model.set_vec(self.to_models(rows));
+        grid.set_entries(ModelRc::from(self.entry_model.clone()));
     }
 
     fn selected_paths(&self) -> Vec<String> {
@@ -1042,12 +1050,9 @@ fn scan_entries() -> Vec<EntryMeta> {
             };
             let full = path.to_string_lossy().into_owned();
             let label = entry_label(&path);
-            let icon = if is_dir {
-                win::file_icon(&full)
-            } else {
-                win::icon(&full).or_else(|| win::file_icon(&full))
-            }
-            .unwrap_or_default();
+            let icon = win::file_icon(&full)
+                .or_else(|| win::icon(&full))
+                .unwrap_or_default();
 
             out.push(EntryMeta {
                 name: label,
@@ -1153,7 +1158,7 @@ pub fn setup() -> Result<
                 s.selected.clear();
                 s.last_selected_idx = None;
                 g.set_selected_idx(-1);
-                g.set_entries(s.to_models(g.get_rows()));
+                s.update_selection(&g);
             }
         });
     }
@@ -1166,7 +1171,7 @@ pub fn setup() -> Result<
             let Some(g) = w.upgrade() else { return };
             let mut s = st.borrow_mut();
             s.selected = s.entries.iter().map(|e| e.path.clone()).collect();
-            g.set_entries(s.to_models(g.get_rows()));
+            s.update_selection(&g);
         });
     }
 
@@ -1208,7 +1213,7 @@ pub fn setup() -> Result<
                 s.last_selected_idx = Some(i);
             }
             g.set_selected_idx(idx);
-            g.set_entries(s.to_models(g.get_rows()));
+            s.update_selection(&g);
         });
     }
 
@@ -1245,7 +1250,7 @@ pub fn setup() -> Result<
             }
             s.selected.extend(picked);
             g.set_selected_idx(-1);
-            g.set_entries(s.to_models(rows));
+            s.update_selection(&g);
         });
     }
 
@@ -1561,7 +1566,7 @@ pub fn setup() -> Result<
         let mgr_r = mgr.clone();
         let st = state.clone();
         grid.on_context_action(move |idx| match idx {
-            0 => launch_sibling_or("rust-explorer.exe", "explorer.exe"),
+            0 => crate::files::launch(crate::files::THIS_PC),
             1 => {
                 if let Some(g) = w.upgrade() {
                     g.set_selected_idx(-1);

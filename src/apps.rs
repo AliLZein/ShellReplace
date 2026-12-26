@@ -247,6 +247,28 @@ pub fn all_windows() -> Vec<(String, String, HWND)> {
     list
 }
 
+fn next_window_index(current: Option<usize>, count: usize) -> Option<usize> {
+    if count == 0 {
+        None
+    } else {
+        Some(current.map_or(0, |index| (index + 1) % count))
+    }
+}
+
+/// Cycles through every visible window belonging to a docked application.
+pub fn cycle_window(path: &str) {
+    let matches: Vec<HWND> = all_windows()
+        .into_iter()
+        .filter(|(candidate, _, _)| candidate.eq_ignore_ascii_case(path))
+        .map(|(_, _, window)| window)
+        .collect();
+    let foreground = unsafe { GetForegroundWindow() };
+    let current = matches.iter().position(|&window| window == foreground);
+    if let Some(next) = next_window_index(current, matches.len()) {
+        focus(matches[next]);
+    }
+}
+
 /// Minimizes all visible app windows (`Win+M`).
 pub fn minimize_all() {
     let mut visible: Vec<HWND> = Vec::new();
@@ -359,5 +381,23 @@ pub fn show_desktop() {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::next_window_index;
+
+    #[test]
+    fn cycles_through_all_windows_and_starts_at_first_when_app_is_inactive() {
+        assert_eq!(next_window_index(None, 3), Some(0));
+        assert_eq!(next_window_index(Some(0), 3), Some(1));
+        assert_eq!(next_window_index(Some(1), 3), Some(2));
+        assert_eq!(next_window_index(Some(2), 3), Some(0));
+    }
+
+    #[test]
+    fn empty_window_list_has_no_selection() {
+        assert_eq!(next_window_index(None, 0), None);
     }
 }

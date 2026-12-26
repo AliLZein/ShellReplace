@@ -98,6 +98,13 @@ fn winrust_tools(found: &mut BTreeMap<String, (String, String)>) {
             );
         }
     }
+    // Without the external Rust Explorer, offer the built-in Files window.
+    if !dir.join("rust-explorer.exe").exists() {
+        found.insert(
+            "files".to_string(),
+            ("Files".to_string(), crate::files::THIS_PC.to_string()),
+        );
+    }
 }
 
 fn load() -> Vec<(String, String, slint::Image)> {
@@ -120,6 +127,13 @@ fn load() -> Vec<(String, String, slint::Image)> {
         .map(|(key, (name, path))| {
             let icon = if path.starts_with("steam:") {
                 steam.clone()
+            } else if path == crate::files::THIS_PC {
+                let exe = std::env::current_exe().unwrap_or_default();
+                let exe_s = exe.to_string_lossy().into_owned();
+                win::icon(&exe_s)
+                    .or_else(|| win::file_icon(&exe_s))
+                    .or_else(|| win::icon(r"C:\Windows\explorer.exe"))
+                    .unwrap_or_default()
             } else {
                 win::file_icon(&path).unwrap_or_default()
             };
@@ -337,6 +351,24 @@ pub fn setup(launcher: &Launcher) {
             _ => ("shutdown.exe", &["/s", "/t", "0"]),
         };
         let _ = std::process::Command::new(program).args(args).spawn();
+    });
+
+    launcher.on_check_updates(move || {
+        let exe = std::env::current_exe().unwrap_or_default();
+        let exe_dir = exe.parent().unwrap_or(std::path::Path::new("")).to_path_buf();
+        let update_dir = exe_dir.join("update");
+        let _ = std::fs::create_dir_all(&update_dir);
+        match crate::update::check_for_updates("origin", "main") {
+            Some(true) => {
+                let _ = crate::update::install_update(&exe_dir, &update_dir);
+            }
+            Some(false) => {
+                // Already up to date - could show a toast
+            }
+            None => {
+                // Failed to check
+            }
+        }
     });
 
     let weak = launcher.as_weak();
